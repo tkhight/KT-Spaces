@@ -3,6 +3,7 @@ using KT_Spaces;
 // 引数なし : 単体テスト(画面は変化しない)
 // --probe  : 実際の仮想デスクトップを読むだけ(画面は変化しない)
 // --live   : 実際にデスクトップを追加・切り替え・削除する(画面が一瞬切り替わる)
+// --render <png> : 地図の見本を画像に書き出す(画面は変化しない)
 
 var failures = 0;
 void Check(bool ok, string name)
@@ -15,6 +16,7 @@ var thread = new Thread(() =>
 {
     if (args.Contains("--probe")) Probe();
     else if (args.Contains("--live")) Live();
+    else if (args is ["--render", var path]) Render(path);
     else Unit();
 });
 thread.SetApartmentState(ApartmentState.STA);
@@ -56,6 +58,36 @@ void Unit()
     Check(!s.Sync([f, e, d, c, b, a]) && Is(s, [a, b], [c, d, e, f]), "Windows 側の順序が違っても配置は変えない");
     Check(s.Sync([c, d, e, f, x]) && Is(s, [c, d, e, f, x]), "削除されたマスと空の行を除き、追加分は末尾へ");
 
+    // 番号と名前
+    s = Sample();
+    var noNames = new Dictionary<Guid, string>();
+    string Labels(GridLayout layout, IReadOnlyDictionary<Guid, string> names) =>
+        string.Join("/", layout.ToMap(a, names).Select(r => string.Join(",", r.Select(cell => cell.Label))));
+    Check(Labels(s, noNames) == "1,2/3,4,5,6", "左上から行ごとに番号を振る");
+    s.AddToRow(a, x);
+    Check(Labels(s, noNames) == "1,2,3/4,5,6,7" && s.NumberOf(x) == 3 && s.NumberOf(c) == 4, "追加すると番号を振り直す");
+    Check(Labels(s, new Dictionary<Guid, string> { [b] = "メール" }) == "1,メール,3/4,5,6,7", "名前があれば番号の代わりに表示する");
+
+    var nameFake = new FakeDesktops(a, b, c);
+    var nameSaves = 0;
+    var named = new SpacesController(nameFake, new GridLayout(), _ => { }, null, _ => nameSaves++);
+    named.SetName(b, "  作業  ");
+    named.SetName(c, "資料");
+    Check(named.Names[b] == "作業" && nameSaves == 2, "名前は前後の空白を除いて保存する");
+    named.SetName(c, " ");
+    named.SetName(x, "存在しない");
+    Check(!named.Names.ContainsKey(c) && !named.Names.ContainsKey(x), "空欄で番号に戻し、無いマスは無視する");
+    nameFake.Switch(b);
+    named.RemoveCurrent();
+    Check(!named.Names.ContainsKey(b), "削除したマスの名前は消す");
+    named.SetName(c, "資料");
+    nameFake.Ids.Clear();
+    named.Sync();
+    Check(named.Names.ContainsKey(c), "一覧が空で返っても名前を消さない");
+    nameFake.Ids.Add(a);
+    named.Sync();
+    Check(named.Names.Count == 0, "外で削除されたマスの名前も消す");
+
     // 保存と読み込み
     var folder = Path.Combine(Path.GetTempPath(), "KT_Spaces_test_" + Guid.NewGuid().ToString("N"));
     try
@@ -63,6 +95,8 @@ void Unit()
         var storage = new Storage(folder);
         storage.SaveLayout(Sample());
         Check(Is(storage.LoadLayout(), [a, b], [c, d, e, f]), "配置を保存して読み込める");
+        storage.SaveNames(new Dictionary<Guid, string> { [a] = "作業" });
+        Check(storage.LoadNames()[a] == "作業", "名前を保存して読み込める");
         File.WriteAllText(storage.LayoutPath, "{ こわれた");
         Check(storage.LoadLayout().Rows.Count == 0 && File.Exists(storage.LayoutPath + ".bak") && storage.Warnings.Count == 1,
             "壊れた配置は退避して空にする");
@@ -94,6 +128,23 @@ void Unit()
     fake.Ids.Clear();
     controller.Sync();
     Check(Is(controller.Layout, [a], [added]), "一覧が空で返っても配置を消さない");
+}
+
+void Render(string path)
+{
+    var ids = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
+    var layout = new GridLayout([[ids[0], ids[1]], [ids[2], ids[3], ids[4], ids[5]]]);
+    var names = new Dictionary<Guid, string> { [ids[1]] = "メール", [ids[3]] = "Maya 作業", [ids[4]] = "とても長い名前のデスクトップは省略される" };
+    var map = layout.ToMap(ids[3], names);
+    var metrics = MapRenderer.Measure(map, 1.5f, new Size(1500, 800));
+    using var bitmap = new Bitmap(metrics.Size.Width, metrics.Size.Height);
+    using (var g = Graphics.FromImage(bitmap))
+    {
+        g.Clear(Color.FromArgb(32, 32, 32));
+        MapRenderer.Paint(g, map, metrics);
+    }
+    bitmap.Save(path);
+    Check(File.Exists(path), "地図の見本を書き出せる");
 }
 
 void Probe()

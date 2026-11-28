@@ -18,6 +18,7 @@ public sealed class Settings
         ["AddToRow"] = "Ctrl+Alt+Win+N",
         ["AddRow"] = "Ctrl+Alt+Win+M",
         ["Remove"] = "Ctrl+Alt+Win+W",
+        ["Rename"] = "Ctrl+Alt+Win+F2",
     };
 
     public Dictionary<string, string> Hotkeys { get; set; } = new(DefaultHotkeys);
@@ -42,6 +43,8 @@ public sealed class Storage(string folder)
     public string SettingsPath => Path.Combine(folder, "settings.json");
     public string LayoutPath => Path.Combine(folder, "layout.json");
 
+    public string NamesPath => Path.Combine(folder, "names.json");
+
     /// <summary>読み込みに失敗した内容の説明。</summary>
     public List<string> Warnings { get; } = [];
 
@@ -62,6 +65,10 @@ public sealed class Storage(string folder)
     public GridLayout LoadLayout() => new(Load<List<List<Guid>>>(LayoutPath));
 
     public void SaveLayout(GridLayout layout) => Save(LayoutPath, layout.Rows);
+
+    public Dictionary<Guid, string> LoadNames() => Load<Dictionary<Guid, string>>(NamesPath) ?? [];
+
+    public void SaveNames(IReadOnlyDictionary<Guid, string> names) => Save(NamesPath, names);
 
     private T? Load<T>(string path) where T : class
     {

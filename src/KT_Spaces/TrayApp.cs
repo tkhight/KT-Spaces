@@ -17,10 +17,12 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _watch = new() { Interval = 300 };
     private Settings _settings = new();
     private Guid _shownId;
+    private bool _dialogOpen;
 
     public TrayApp(IDesktops desktops)
     {
-        _controller = new SpacesController(desktops, _storage.LoadLayout(), _storage.SaveLayout);
+        _controller = new SpacesController(desktops, _storage.LoadLayout(), _storage.SaveLayout,
+            _storage.LoadNames(), _storage.SaveNames);
         _shownId = _controller.CurrentId;
 
         _icon.Icon = SystemIcons.Application;
@@ -42,6 +44,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add("今の行にマスを追加", null, (_, _) => Run(_controller.AddToRow));
         menu.Items.Add("下に行を追加", null, (_, _) => Run(_controller.AddRowBelow));
         menu.Items.Add("今のマスを削除", null, (_, _) => Run(_controller.RemoveCurrent));
+        menu.Items.Add("今のマスの名前を変更", null, (_, _) => Run(Rename));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("設定ファイルを開く", null, (_, _) =>
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_storage.SettingsPath}\"")));
@@ -78,6 +81,7 @@ internal sealed class TrayApp : ApplicationContext
             ["AddToRow"] = _controller.AddToRow,
             ["AddRow"] = _controller.AddRowBelow,
             ["Remove"] = _controller.RemoveCurrent,
+            ["Rename"] = Rename,
         };
         foreach (var (name, action) in actions)
         {
@@ -89,8 +93,24 @@ internal sealed class TrayApp : ApplicationContext
         if (problems.Count > 0) Notify(string.Join("\n", problems));
     }
 
+    private void Rename()
+    {
+        _controller.Sync();
+        // ダイアログを開いた時点のマスを対象にする。
+        var id = _controller.CurrentId;
+        using var dialog = new RenameDialog(_controller.Layout.NumberOf(id), _controller.Names.GetValueOrDefault(id, ""));
+        _dialogOpen = true;
+        try
+        {
+            if (dialog.ShowDialog() == DialogResult.OK) _controller.SetName(id, dialog.EnteredName);
+        }
+        finally { _dialogOpen = false; }
+    }
+
     private void Run(Action action)
     {
+        // 名前の入力中は、他の操作を受け付けない。
+        if (_dialogOpen) return;
         try
         {
             action();
@@ -104,7 +124,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _controller.Sync();
         _shownId = _controller.CurrentId;
-        _map.Show(_controller.Layout, _shownId, _settings.MapMilliseconds);
+        _map.Show(_controller.Layout.ToMap(_shownId, _controller.Names), _settings.MapMilliseconds);
     }
 
     private void Watch()

@@ -25,6 +25,24 @@ public sealed class GridLayout
         return null;
     }
 
+    /// <summary>左上から行ごとに数えた番号(1 始まり)。無ければ 0。</summary>
+    public int NumberOf(Guid id)
+    {
+        var number = 0;
+        foreach (var cell in _rows.SelectMany(r => r))
+        {
+            number++;
+            if (cell == id) return number;
+        }
+        return 0;
+    }
+
+    /// <summary>地図の内容。名前があれば名前、無ければ番号を表示する。</summary>
+    public IReadOnlyList<IReadOnlyList<MapCell>> ToMap(Guid current, IReadOnlyDictionary<Guid, string> names) =>
+        _rows.Select(row => (IReadOnlyList<MapCell>)row
+            .Select(id => new MapCell(names.TryGetValue(id, out var name) ? name : NumberOf(id).ToString(), id == current))
+            .ToList()).ToList();
+
     /// <summary>実際のデスクトップ一覧に合わせる。変化があれば true。</summary>
     public bool Sync(IReadOnlyList<Guid> actual)
     {

@@ -17,7 +17,8 @@ Windows の仮想デスクトップを格子状に移動する常駐アプリ(C#
 | `Hotkeys.cs` | 単体 + キー操作の確認 |
 | `VirtualDesktops.cs` / `Native.cs` | 読み取り + 実機 |
 | `TrayApp.cs` / `Program.cs` | ビルド + アプリを起動して該当の操作を確認 |
-| `MapOverlay.cs` | ビルド + 地図の見た目を確認(2 枚のモニター) |
+| `MapOverlay.cs` / `MapRenderer.cs` | 単体 + `-- --render <png>` の画像を確認 + 実際の地図(2 枚のモニター) |
+| `RenameDialog.cs` | ビルド + アプリで名前の変更を確認 |
 | README などの文書のみ | 不要 |
 
 ## テスト時の注意
