@@ -18,6 +18,9 @@ internal sealed class TrayApp : ApplicationContext
     private Settings _settings = new();
     private Guid _shownId;
     private GridEditor? _editor;
+    // 通知領域のアイコンに描いている番号と、そのハンドル。
+    private int _iconNumber = -1;
+    private IntPtr _iconHandle;
 
     public TrayApp(IDesktops desktops)
     {
@@ -27,7 +30,7 @@ internal sealed class TrayApp : ApplicationContext
         _storage.FinishNameImport();
         _shownId = _controller.CurrentId;
 
-        _icon.Icon = SystemIcons.Application;
+        UpdateIcon();
         _icon.Text = AppName;
         _icon.ContextMenuStrip = CreateMenu();
         _icon.DoubleClick += (_, _) => Try(OpenEditor);
@@ -154,6 +157,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _controller.Sync();
         _shownId = _controller.CurrentId;
+        UpdateIcon();
         _map.Show(_controller.Layout.ToMap(_shownId, _controller.GetNames(), _controller.Colors), _settings.GetMapDisplay());
     }
 
@@ -163,9 +167,24 @@ internal sealed class TrayApp : ApplicationContext
         {
             _controller.Sync();
             if (_controller.CurrentId != _shownId) ShowMap();
+            // 移動しなくても、マスの追加や削除で番号は変わる。
+            UpdateIcon();
             if (_editor is { IsDisposed: false }) _editor.RefreshView();
         }
         catch (Exception) { /* エクスプローラー再起動中など。次の回で再試行する。 */ }
+    }
+
+    // 通知領域には、今のマスの番号を表示する。
+    private void UpdateIcon()
+    {
+        var number = _controller.Layout.NumberOf(_controller.CurrentId);
+        if (number == _iconNumber) return;
+        using var bitmap = IconRenderer.DrawNumber(number, SystemInformation.SmallIconSize.Width);
+        var handle = bitmap.GetHicon();
+        _icon.Icon = Icon.FromHandle(handle);
+        if (_iconHandle != IntPtr.Zero) Native.DestroyIcon(_iconHandle);
+        _iconHandle = handle;
+        _iconNumber = number;
     }
 
     private void Notify(string message) => _icon.ShowBalloonTip(5000, AppName, message, ToolTipIcon.Warning);
@@ -191,6 +210,7 @@ internal sealed class TrayApp : ApplicationContext
         _map.Dispose();
         _icon.Visible = false;
         _icon.Dispose();
+        if (_iconHandle != IntPtr.Zero) Native.DestroyIcon(_iconHandle);
         base.ExitThreadCore();
     }
 }

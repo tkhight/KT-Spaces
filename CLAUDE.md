@@ -19,6 +19,7 @@ Windows の仮想デスクトップを格子状に移動する常駐アプリ(C#
 | `TrayApp.cs` / `Program.cs` | ビルド + アプリを起動して該当の操作を確認 |
 | `MapOverlay.cs` / `MapRenderer.cs` | 単体 + `-- --render <png>` の画像を確認 + 実際の地図(2 枚のモニター) |
 | `GridEditor.cs` / `EditorStyle.cs` / `RowRemovalConfirm.cs` | 単体 + `-- --render-editor <png>` の画像を確認 + アプリで追加・移動・削除を確認 |
+| `IconRenderer.cs` | 単体 + `-- --render-icon <png>` の画像を確認 + `-- --make-icon src\KT_Spaces\app.ico` で作り直す + 通知領域の表示を確認 |
 | README などの文書のみ | 不要 |
 
 ## テスト時の注意

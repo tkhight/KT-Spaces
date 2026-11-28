@@ -4,6 +4,8 @@ using KT_Spaces;
 // --probe  : 実際の仮想デスクトップを読むだけ(画面は変化しない)
 // --live   : 実際にデスクトップを追加・切り替え・削除する(画面が一瞬切り替わる)
 // --render <png> : 地図の見本を画像に書き出す(画面は変化しない)
+// --render-icon <png> : アイコンの見本を画像に書き出す(画面は変化しない)
+// --make-icon <ico> : アプリのアイコン(src/KT_Spaces/app.ico)を作り直す
 // --render-editor <png> : 編集画面の見本を画像に書き出す(偽のデスクトップ。画面は変化しない)
 
 var failures = 0;
@@ -18,6 +20,8 @@ var thread = new Thread(() =>
     if (args.Contains("--probe")) Probe();
     else if (args.Contains("--live")) Live();
     else if (args is ["--render", var path]) Render(path);
+    else if (args is ["--render-icon", var iconPreview]) RenderIcon(iconPreview);
+    else if (args is ["--make-icon", var iconPath]) IconRenderer.SaveAppIcon(iconPath);
     else if (args is ["--render-editor", var editorPath]) RenderEditor(editorPath);
     else Unit();
 });
@@ -180,6 +184,26 @@ void Unit()
     Check(new Settings { MapPosition = "bottomright" }.GetMapDisplay().Position == MapPosition.BottomRight &&
         new[] { "どこか", "99", "", null }.All(t => new Settings { MapPosition = t! }.GetMapDisplay().Position == MapPosition.Center),
         "読めない位置の指定は中央にする");
+
+    foreach (var iconSize in new[] { 16, 24, 32 })
+    {
+        using var one = IconRenderer.DrawNumber(1, iconSize);
+        using var two = IconRenderer.DrawNumber(2, iconSize);
+        using var many = IconRenderer.DrawNumber(150, iconSize);
+        using var max = IconRenderer.DrawNumber(99, iconSize);
+        var pixels = Enumerable.Range(0, iconSize * iconSize).Select(i => new Point(i % iconSize, i / iconSize)).ToList();
+        bool Same(Bitmap left, Bitmap right) => pixels.All(p => left.GetPixel(p.X, p.Y) == right.GetPixel(p.X, p.Y));
+        Check(one.GetPixel(iconSize / 2, 1).ToArgb() == IconRenderer.Accent.ToArgb() && one.GetPixel(0, 0).A < 128 &&
+            !Same(one, two) && Same(many, max), $"通知領域のアイコンは番号ごとに変わる({iconSize}px)");
+    }
+    var icoPath = Path.Combine(Path.GetTempPath(), $"KT_Spaces_{Guid.NewGuid():N}.ico");
+    try
+    {
+        IconRenderer.SaveAppIcon(icoPath);
+        using var large = new Icon(icoPath, 32, 32);
+        Check(BitConverter.ToInt16(File.ReadAllBytes(icoPath), 4) == 9 && large.Width == 32, "アプリのアイコンは複数のサイズを持つ");
+    }
+    finally { File.Delete(icoPath); }
 
     Check(Settings.DefaultHotkeys.Values.All(t => Hotkey.TryParse(t, out _)), "既定のキーはすべて解釈できる");
     Check(Hotkey.TryParse("ctrl+Win+left", out var k) && k == new Hotkey(Hotkey.Control | Hotkey.Win, Keys.Left), "大文字小文字を区別しない");
@@ -363,6 +387,37 @@ void Render(string path)
     }
     bitmap.Save(path);
     Check(File.Exists(path), "地図の見本を書き出せる");
+}
+
+// 上段は明るい背景、下段は暗い背景。左から格子(256, 48, 32, 16px)と番号(32, 24, 16px)。
+void RenderIcon(string path)
+{
+    using var bitmap = new Bitmap(640, 560);
+    using (var g = Graphics.FromImage(bitmap))
+    {
+        g.Clear(Color.FromArgb(243, 243, 243));
+        using var dark = new SolidBrush(Color.FromArgb(45, 45, 45));
+        g.FillRectangle(dark, 0, 280, 640, 280);
+        foreach (var top in new[] { 12, 292 })
+        {
+            var x = 12;
+            foreach (var iconSize in new[] { 256, 48, 32, 16 })
+            {
+                using var grid = IconRenderer.DrawGrid(iconSize);
+                g.DrawImageUnscaled(grid, x, top);
+                x += iconSize + 16;
+            }
+            x = 300;
+            foreach (var (number, iconSize) in new[] { (1, 32), (5, 24), (12, 24), (2, 16), (12, 16) })
+            {
+                using var icon = IconRenderer.DrawNumber(number, iconSize);
+                g.DrawImageUnscaled(icon, x, top + 80);
+                x += iconSize + 16;
+            }
+        }
+    }
+    bitmap.Save(path);
+    Check(File.Exists(path), "アイコンの見本を書き出せる");
 }
 
 void Probe()
