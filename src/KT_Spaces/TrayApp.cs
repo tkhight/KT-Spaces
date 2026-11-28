@@ -103,8 +103,8 @@ internal sealed class TrayApp : ApplicationContext
         {
             _editor = new GridEditor(_controller)
             {
-                MapTiming = () => (_settings.MapMilliseconds, _settings.MapFadeMilliseconds),
-                SaveMapTiming = SaveMapTiming,
+                MapSettings = () => _settings.GetMapDisplay(),
+                SaveMapSettings = SaveMapSettings,
                 PreviewMap = () => Try(ShowMap),
             };
             _editor.Show();
@@ -117,12 +117,13 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
-    private void SaveMapTiming(int show, int fade)
+    private void SaveMapSettings(MapDisplay display)
     {
         // 手で書き換えた他の項目を残すため、読み直してから保存する。
         var settings = _storage.LoadSettings();
-        settings.MapMilliseconds = show;
-        settings.MapFadeMilliseconds = fade;
+        settings.MapMilliseconds = display.Show;
+        settings.MapFadeMilliseconds = display.Fade;
+        settings.MapPosition = display.Position.ToString();
         _storage.SaveSettings(settings);
         _settings = settings;
     }
@@ -144,7 +145,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _controller.Sync();
         _shownId = _controller.CurrentId;
-        _map.Show(_controller.Layout.ToMap(_shownId, _controller.GetNames(), _controller.Colors), _settings.MapMilliseconds, _settings.MapFadeMilliseconds);
+        _map.Show(_controller.Layout.ToMap(_shownId, _controller.GetNames(), _controller.Colors), _settings.GetMapDisplay());
     }
 
     private void Watch()

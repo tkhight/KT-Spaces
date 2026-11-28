@@ -71,12 +71,12 @@ public sealed class GridEditor : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool? DarkOverride { get; set; }
 
-    /// <summary>地図の表示時間とフェードアウト時間(ミリ秒)。指定が無ければ、設定欄を出さない。</summary>
+    /// <summary>地図の表示の設定。指定が無ければ、設定欄を出さない。</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public Func<(int Show, int Fade)>? MapTiming { get; set; }
+    public Func<MapDisplay>? MapSettings { get; set; }
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public Action<int, int>? SaveMapTiming { get; set; }
+    public Action<MapDisplay>? SaveMapSettings { get; set; }
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Action? PreviewMap { get; set; }
@@ -273,7 +273,7 @@ public sealed class GridEditor : Form
 
         _card.Controls.AddRange([_heading, nameRow, colorRow, actions]);
         root.Controls.AddRange([_gridArea, _card, _message]);
-        if (MapTiming is not null) root.Controls.Add(BuildMapRow(MapTiming()));
+        if (MapSettings is not null) root.Controls.AddRange(BuildMapRows(MapSettings()));
         // 余白をクリックしても、確認待ちは解除する。
         foreach (var control in new Control[] { root, _gridArea, _card, _heading, nameRow, colorRow, actions })
             control.Click += (_, _) => Disarm();
@@ -285,8 +285,10 @@ public sealed class GridEditor : Form
         RefreshView();
     }
 
-    // 地図の表示時間の設定。変えるとすぐに保存する。
-    private FlowLayoutPanel BuildMapRow((int Show, int Fade) timing)
+    private static readonly string[] PositionNames = ["左上", "上", "右上", "左", "中央", "右", "左下", "下", "右下"];
+
+    // 地図の表示の設定。変えるとすぐに保存する。
+    private Control[] BuildMapRows(MapDisplay display)
     {
         var row = Flow(FlowDirection.LeftToRight);
         row.Margin = new Padding(0, S(6), 0, 0);
@@ -300,12 +302,13 @@ public sealed class GridEditor : Form
         };
         Label Text(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(S(3), S(6), S(3), 0) };
 
-        var show = Seconds("mapShow", timing.Show, 10);
-        var fade = Seconds("mapFade", timing.Fade, 5);
+        var show = Seconds("mapShow", display.Show, 10);
+        var fade = Seconds("mapFade", display.Fade, 5);
+        var position = display.Position;
         void Save() => Try(() =>
         {
             Disarm();
-            SaveMapTiming?.Invoke((int)(show.Value * 1000), (int)(fade.Value * 1000));
+            SaveMapSettings?.Invoke(new MapDisplay((int)(show.Value * 1000), (int)(fade.Value * 1000), position));
         });
         show.ValueChanged += (_, _) => Save();
         fade.ValueChanged += (_, _) => Save();
@@ -318,7 +321,42 @@ public sealed class GridEditor : Form
         preview.Margin = new Padding(S(10), 0, 0, 0);
 
         row.Controls.AddRange([Text("地図の表示"), show, Text("秒"), Text("フェードアウト"), fade, Text("秒"), preview]);
-        return row;
+
+        // 位置は、画面に見立てた 3×3 のボタンで選ぶ。
+        var positionRow = Flow(FlowDirection.LeftToRight);
+        positionRow.Margin = new Padding(0, S(8), 0, 0);
+        positionRow.Click += (_, _) => Disarm();
+        var picker = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(S(8), 0, S(8), 0) };
+        var current = new Label { Name = "mapPositionName", AutoSize = true, ForeColor = _theme.SubText, Margin = new Padding(0, S(22), 0, 0) };
+        var buttons = new List<TileButton>();
+        void ShowPosition()
+        {
+            for (var i = 0; i < buttons.Count; i++)
+            {
+                var chosen = i == (int)position;
+                buttons[i].Kind = chosen ? TileKind.Primary : TileKind.Normal;
+                buttons[i].AccessibleName = PositionNames[i] + (chosen ? "(選択中)" : "");
+                buttons[i].Invalidate();
+            }
+            current.Text = PositionNames[(int)position];
+        }
+        foreach (var value in Enum.GetValues<MapPosition>())
+        {
+            var button = NewButton($"mapPosition:{value}", "", () =>
+            {
+                position = value;
+                ShowPosition();
+                Save();
+            }, TileKind.Normal);
+            button.Size = new Size(S(32), S(22));
+            button.Margin = new Padding(S(1));
+            _tips.SetToolTip(button, PositionNames[(int)value]);
+            buttons.Add(button);
+            picker.Controls.Add(button, (int)value % 3, (int)value / 3);
+        }
+        ShowPosition();
+        positionRow.Controls.AddRange([Text("地図の位置"), picker, current]);
+        return [row, positionRow];
     }
 
     private void BuildGrid()

@@ -29,6 +29,15 @@ public sealed class Settings
 
     /// <summary>表示した後、薄くなって消えるまでの時間(ミリ秒)。0 ですぐに消す。</summary>
     public int MapFadeMilliseconds { get; set; } = 300;
+
+    /// <summary>地図の位置。MapPosition の名前。</summary>
+    public string MapPosition { get; set; } = nameof(KT_Spaces.MapPosition.Center);
+
+    // 書き間違えても他の設定を失わないように、文字列で持つ。読めない値は中央。
+    public MapDisplay GetMapDisplay() => new(MapMilliseconds, MapFadeMilliseconds,
+        Enum.TryParse<KT_Spaces.MapPosition>(MapPosition, true, out var position) && Enum.IsDefined(position)
+            ? position
+            : KT_Spaces.MapPosition.Center);
 }
 
 public sealed class Storage(string folder)

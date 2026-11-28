@@ -1,6 +1,6 @@
 namespace KT_Spaces;
 
-/// <summary>全モニターの中央に、配置と現在位置を少しの間表示する。</summary>
+/// <summary>全モニターに、配置と現在位置を少しの間表示する。</summary>
 internal sealed class MapOverlay : IDisposable
 {
     private readonly List<MapForm> _forms = [];
@@ -11,19 +11,19 @@ internal sealed class MapOverlay : IDisposable
 
     public MapOverlay() => _timer.Tick += (_, _) => Tick();
 
-    /// <summary>milliseconds の間表示し、その後 fade ミリ秒かけて消す。</summary>
-    public void Show(IReadOnlyList<IReadOnlyList<MapCell>> cells, int milliseconds, int fade)
+    /// <summary>指定の位置に表示し、その後フェードアウトする。</summary>
+    public void Show(IReadOnlyList<IReadOnlyList<MapCell>> cells, MapDisplay display)
     {
         Hide();
-        if (milliseconds <= 0 || cells.Count == 0) return;
+        if (display.Show <= 0 || cells.Count == 0) return;
         foreach (var screen in Screen.AllScreens)
         {
             var form = new MapForm(cells);
             _forms.Add(form);
-            form.ShowOn(screen);
+            form.ShowOn(screen, display.Position);
         }
-        _fade = fade;
-        _timer.Interval = milliseconds;
+        _fade = display.Fade;
+        _timer.Interval = display.Show;
         _timer.Start();
     }
 
@@ -92,7 +92,7 @@ internal sealed class MapOverlay : IDisposable
             }
         }
 
-        public void ShowOn(Screen screen)
+        public void ShowOn(Screen screen, MapPosition position)
         {
             // 先に対象モニターへ置いてハンドルを作り、そのモニターの DPI を取得する。
             Location = screen.Bounds.Location;
@@ -100,7 +100,7 @@ internal sealed class MapOverlay : IDisposable
             var area = screen.WorkingArea;
             _metrics = MapRenderer.Measure(_cells, DeviceDpi / 96f, new Size(area.Width * 8 / 10, area.Height * 8 / 10));
             var size = _metrics.Size;
-            Bounds = new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height);
+            Bounds = new Rectangle(MapRenderer.Place(area, size, position, 24 * DeviceDpi / 96), size);
             Show();
         }
 

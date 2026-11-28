@@ -6,6 +6,17 @@ namespace KT_Spaces;
 /// <summary>地図の 1 マス。Number は、名前を付けたマスの左上に出す番号。</summary>
 public readonly record struct MapCell(string Label, bool IsCurrent, Color? Color = null, string Number = "");
 
+/// <summary>地図を表示する位置。並びは画面の左上から右下の順。</summary>
+public enum MapPosition
+{
+    TopLeft, Top, TopRight,
+    Left, Center, Right,
+    BottomLeft, Bottom, BottomRight,
+}
+
+/// <summary>地図の表示の設定。時間はミリ秒。</summary>
+public readonly record struct MapDisplay(int Show, int Fade, MapPosition Position);
+
 /// <summary>地図の大きさの計算と描画。</summary>
 public static class MapRenderer
 {
@@ -82,6 +93,21 @@ public static class MapRenderer
                     new RectangleF(box.X + box.Width / 2 - 9 * s, box.Bottom - 8 * s, 18 * s, Math.Max(1f, 3.5f * s)), 2 * s);
                 g.FillPath(text, bar);
             }
+    }
+
+    /// <summary>area の中で地図を置く左上の座標。端に寄せる場合は margin だけ離す。</summary>
+    public static Point Place(Rectangle area, Size size, MapPosition position, int margin)
+    {
+        var column = (int)position % 3;
+        var row = (int)position / 3;
+        // 画面とほぼ同じ大きさの場合は、はみ出さないように余白を縮める。
+        int Along(int index, int start, int length, int own)
+        {
+            var space = Math.Max(0, length - own);
+            var edge = Math.Min(margin, space / 2);
+            return start + index switch { 0 => edge, 1 => space / 2, _ => space - edge };
+        }
+        return new Point(Along(column, area.X, area.Width, size.Width), Along(row, area.Y, area.Height, size.Height));
     }
 
     /// <summary>地図の不透明度(表示中)。</summary>
