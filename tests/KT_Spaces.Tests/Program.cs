@@ -60,6 +60,28 @@ void Unit()
     Check(!s.Sync([f, e, d, c, b, a]) && Is(s, [a, b], [c, d, e, f]), "Windows 側の順序が違っても配置は変えない");
     Check(s.Sync([c, d, e, f, x]) && Is(s, [c, d, e, f, x]), "削除されたマスと空の行を除き、追加分は末尾へ");
 
+    // 端でのループ
+    s = Sample();
+    Check(s.Neighbor(b, Direction.Right, true) == a && s.Neighbor(a, Direction.Left, true) == b &&
+        s.Neighbor(f, Direction.Right, true) == c && s.Neighbor(c, Direction.Left, true) == f, "ループ: 左右は同じ行の反対の端へ");
+    Check(s.Neighbor(c, Direction.Down, true) == a && s.Neighbor(a, Direction.Up, true) == c &&
+        s.Neighbor(e, Direction.Down, true) == b && s.Neighbor(b, Direction.Up, true) == d, "ループ: 上下は反対の端の行へ。列が無ければ右端");
+    Check(s.Neighbor(a, Direction.Right, true) == b && s.Neighbor(b, Direction.Down, true) == d, "ループ: 端でなければ今までどおり");
+    var single = new GridLayout([[a]]);
+    Check(Enum.GetValues<Direction>().All(direction => single.Neighbor(a, direction, true) is null) &&
+        new GridLayout([[a, b]]).Neighbor(a, Direction.Up, true) is null &&
+        new GridLayout([[a], [b]]).Neighbor(a, Direction.Left, true) is null, "ループ: 移る先が自分だけなら動かない");
+    Check(s.Fallback(a) == b && s.Fallback(c) == d, "削除の移り先はループしない");
+    var loopFake = new FakeDesktops(a, b, c);
+    var looping = new SpacesController(loopFake, new GridLayout([[a, b], [c]]), _ => { });
+    looping.Move(Direction.Left, false);
+    var stayed = loopFake.CurrentId == a;
+    looping.Loop = true;
+    looping.Move(Direction.Left, false);
+    var wrapped = loopFake.CurrentId == b;
+    looping.Move(Direction.Right, true);
+    Check(stayed && wrapped && loopFake.CurrentId == a && loopFake.Carried == 1, "設定したときだけループする(ウィンドウを連れた移動も)");
+
     // 番号と名前
     s = Sample();
     var noNames = new Dictionary<Guid, string>();
@@ -134,9 +156,11 @@ void Unit()
         loaded.MapMilliseconds = 1500;
         loaded.MapFadeMilliseconds = 0;
         loaded.MapPosition = "Top";
+        Check(!loaded.Loop, "ループは既定でしない");
+        loaded.Loop = true;
         storage.SaveSettings(loaded);
         var saved2 = storage.LoadSettings();
-        Check(saved2.GetMapDisplay() == new MapDisplay(1500, 0, MapPosition.Top) && saved2.Hotkeys["Remove"] == "",
+        Check(saved2.Loop && saved2.GetMapDisplay() == new MapDisplay(1500, 0, MapPosition.Top) && saved2.Hotkeys["Remove"] == "",
             "地図の時間を保存し、他の項目は残す");
     }
     finally { Directory.Delete(folder, recursive: true); }
@@ -207,11 +231,11 @@ void Unit()
 }
 
 // 編集画面を画面の外に開く。
-GridEditor OpenOffscreen(SpacesController controller, bool? dark = null, Func<MapDisplay>? mapSettings = null)
+GridEditor OpenOffscreen(SpacesController controller, bool? dark = null, Func<MapDisplay>? mapSettings = null, Func<bool>? loop = null)
 {
     var editor = new GridEditor(controller)
     {
-        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), DarkOverride = dark, MapSettings = mapSettings,
+        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), DarkOverride = dark, MapSettings = mapSettings, LoopSetting = loop,
     };
     editor.Show();
     Application.DoEvents();
@@ -271,14 +295,20 @@ void EditorFlow()
     Check(editor.Controls.Find("mapShow", true).Length == 0, "画面: 地図の設定先が無ければ欄を出さない");
 
     var map = new MapDisplay(900, 300, MapPosition.Center);
+    var loop = false;
     var previews = 0;
     using var withMap = new GridEditor(controller)
     {
         StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000),
         MapSettings = () => map, SaveMapSettings = value => map = value, PreviewMap = () => previews++,
+        LoopSetting = () => loop, SaveLoop = value => loop = value,
     };
     withMap.Show();
     Application.DoEvents();
+    var loopBox = (CheckBox)withMap.Controls.Find("loop", true).Single();
+    var initial = !loopBox.Checked && !loop;
+    loopBox.Checked = true;
+    Check(initial && loop, "画面: ループの切り替えを保存する");
     var show = (NumericUpDown)withMap.Controls.Find("mapShow", true).Single();
     var fade = (NumericUpDown)withMap.Controls.Find("mapFade", true).Single();
     Check(show.Value == 0.9m && fade.Value == 0.3m && map == new MapDisplay(900, 300, MapPosition.Center),
@@ -304,7 +334,7 @@ void RenderEditor(string path)
     var darkPath = Path.ChangeExtension(path, null) + "_dark.png";
     foreach (var (dark, file) in new[] { (false, path), (true, darkPath) })
     {
-        using var editor = OpenOffscreen(controller, dark, () => new MapDisplay(900, 300, MapPosition.Center));
+        using var editor = OpenOffscreen(controller, dark, () => new MapDisplay(900, 300, MapPosition.Center), () => false);
         ((Button)editor.Controls.Find("removeRow:1", true).Single()).PerformClick();
         Application.DoEvents();
         using var bitmap = new Bitmap(editor.Width, editor.Height);

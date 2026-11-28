@@ -24,6 +24,9 @@ public sealed class Settings
 
     public Dictionary<string, string> Hotkeys { get; set; } = new(DefaultHotkeys);
 
+    /// <summary>端からさらに移動すると、反対側の端へ移る。</summary>
+    public bool Loop { get; set; }
+
     /// <summary>地図を表示する時間(ミリ秒)。0 で表示しない。</summary>
     public int MapMilliseconds { get; set; } = 900;
 

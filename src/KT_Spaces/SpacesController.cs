@@ -65,6 +65,9 @@ public sealed class SpacesController
     }
     public GridLayout Layout { get; }
 
+    /// <summary>端から反対側へ移動する。削除時のウィンドウの移り先には影響しない。</summary>
+    public bool Loop { get; set; }
+
     public Guid CurrentId => _desktops.CurrentId;
 
     public void Sync()
@@ -79,7 +82,7 @@ public sealed class SpacesController
     public void Move(Direction direction, bool withWindow)
     {
         Sync();
-        if (Layout.Neighbor(_desktops.CurrentId, direction) is not { } target) return;
+        if (Layout.Neighbor(_desktops.CurrentId, direction, Loop) is not { } target) return;
         if (withWindow) _desktops.SwitchWithForegroundWindow(target);
         else _desktops.Switch(target);
     }

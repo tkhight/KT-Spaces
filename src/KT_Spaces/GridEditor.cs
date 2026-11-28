@@ -81,6 +81,13 @@ public sealed class GridEditor : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Action? PreviewMap { get; set; }
 
+    /// <summary>端でループする設定。指定が無ければ、切り替えを出さない。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<bool>? LoopSetting { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<bool>? SaveLoop { get; set; }
+
     // 開いている間に Windows の配色が変わったら、作り直す。
     protected override void WndProc(ref Message m)
     {
@@ -273,6 +280,7 @@ public sealed class GridEditor : Form
 
         _card.Controls.AddRange([_heading, nameRow, colorRow, actions]);
         root.Controls.AddRange([_gridArea, _card, _message]);
+        if (LoopSetting is not null) root.Controls.Add(BuildLoopBox(LoopSetting()));
         if (MapSettings is not null) root.Controls.AddRange(BuildMapRows(MapSettings()));
         // 余白をクリックしても、確認待ちは解除する。
         foreach (var control in new Control[] { root, _gridArea, _card, _heading, nameRow, colorRow, actions })
@@ -283,6 +291,22 @@ public sealed class GridEditor : Form
         _nameId = Guid.Empty;
         ResumeLayout(true);
         RefreshView();
+    }
+
+    private CheckBox BuildLoopBox(bool loop)
+    {
+        var box = new CheckBox
+        {
+            Name = "loop", Text = "端でループする(反対側の端へ移動)", AutoSize = true, Checked = loop,
+            Margin = new Padding(S(3), S(6), 0, 0),
+        };
+        box.CheckedChanged += (_, _) => Try(() =>
+        {
+            Disarm();
+            SaveLoop?.Invoke(box.Checked);
+        });
+        box.Enter += (_, _) => Disarm();
+        return box;
     }
 
     private static readonly string[] PositionNames = ["左上", "上", "右上", "左", "中央", "右", "左下", "下", "右下"];

@@ -73,8 +73,11 @@ public sealed class GridLayout
         return changed;
     }
 
-    /// <summary>移動先。端なら null。上下で同じ列が無ければ、その行の右端。</summary>
-    public Guid? Neighbor(Guid from, Direction direction)
+    /// <summary>
+    /// 移動先。端なら null。上下で同じ列が無ければ、その行の右端。
+    /// loop なら端から反対側へ移る。移る先が自分だけなら null。
+    /// </summary>
+    public Guid? Neighbor(Guid from, Direction direction, bool loop = false)
     {
         if (Find(from) is not var (row, column)) return null;
         switch (direction)
@@ -84,13 +87,20 @@ public sealed class GridLayout
             case Direction.Up: row--; break;
             case Direction.Down: row++; break;
         }
+        if (loop)
+        {
+            row = (row + _rows.Count) % _rows.Count;
+            if (direction == Direction.Left && column < 0) column = _rows[row].Count - 1;
+            if (direction == Direction.Right && column >= _rows[row].Count) column = 0;
+        }
         if (row < 0 || row >= _rows.Count || column < 0) return null;
         if (column >= _rows[row].Count)
         {
             if (direction == Direction.Right) return null;
             column = _rows[row].Count - 1;
         }
-        return _rows[row][column];
+        var target = _rows[row][column];
+        return target == from ? null : target;
     }
 
     public void AddToRow(Guid current, Guid added)

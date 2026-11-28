@@ -63,6 +63,7 @@ internal sealed class TrayApp : ApplicationContext
     private void LoadSettings()
     {
         _settings = _storage.LoadSettings();
+        _controller.Loop = _settings.Loop;
         _hotkeys.Clear();
         var problems = new List<string>(_storage.Warnings);
         _storage.Warnings.Clear();
@@ -106,6 +107,8 @@ internal sealed class TrayApp : ApplicationContext
                 MapSettings = () => _settings.GetMapDisplay(),
                 SaveMapSettings = SaveMapSettings,
                 PreviewMap = () => Try(ShowMap),
+                LoopSetting = () => _settings.Loop,
+                SaveLoop = loop => UpdateSettings(s => s.Loop = loop),
             };
             _editor.Show();
         }
@@ -117,15 +120,21 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
-    private void SaveMapSettings(MapDisplay display)
+    private void SaveMapSettings(MapDisplay display) => UpdateSettings(settings =>
     {
-        // 手で書き換えた他の項目を残すため、読み直してから保存する。
-        var settings = _storage.LoadSettings();
         settings.MapMilliseconds = display.Show;
         settings.MapFadeMilliseconds = display.Fade;
         settings.MapPosition = display.Position.ToString();
+    });
+
+    private void UpdateSettings(Action<Settings> change)
+    {
+        // 手で書き換えた他の項目を残すため、読み直してから保存する。
+        var settings = _storage.LoadSettings();
+        change(settings);
         _storage.SaveSettings(settings);
         _settings = settings;
+        _controller.Loop = settings.Loop;
     }
 
     private void Run(Action action) => Try(() =>
