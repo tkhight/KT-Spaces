@@ -17,7 +17,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _watch = new() { Interval = 300 };
     private Settings _settings = new();
     private Guid _shownId;
-    private bool _dialogOpen;
+    private GridEditor? _editor;
 
     public TrayApp(IDesktops desktops)
     {
@@ -30,7 +30,7 @@ internal sealed class TrayApp : ApplicationContext
         _icon.Icon = SystemIcons.Application;
         _icon.Text = AppName;
         _icon.ContextMenuStrip = CreateMenu();
-        _icon.DoubleClick += (_, _) => ShowMap();
+        _icon.DoubleClick += (_, _) => Try(OpenEditor);
         _icon.Visible = true;
 
         LoadSettings();
@@ -43,10 +43,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("地図を表示", null, (_, _) => ShowMap());
-        menu.Items.Add("今の行にマスを追加", null, (_, _) => Run(_controller.AddToRow));
-        menu.Items.Add("下に行を追加", null, (_, _) => Run(_controller.AddRowBelow));
-        menu.Items.Add("今のマスを削除", null, (_, _) => Run(_controller.RemoveCurrent));
-        menu.Items.Add("今のマスの名前と色を変更", null, (_, _) => Run(EditCell));
+        menu.Items.Add("格子を編集", null, (_, _) => Try(OpenEditor));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("設定ファイルを開く", null, (_, _) =>
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_storage.SettingsPath}\"")));
@@ -83,45 +80,48 @@ internal sealed class TrayApp : ApplicationContext
             ["AddToRow"] = _controller.AddToRow,
             ["AddRow"] = _controller.AddRowBelow,
             ["Remove"] = _controller.RemoveCurrent,
-            ["Rename"] = EditCell,
         };
-        foreach (var (name, action) in actions)
-        {
-            var text = _settings.Hotkeys.GetValueOrDefault(name);
-            if (string.IsNullOrEmpty(text)) continue;
-            if (!Hotkey.TryParse(text, out var hotkey)) problems.Add($"{name}: 書き方が不正です ({text})");
-            else if (!_hotkeys.Register(hotkey, () => Run(action))) problems.Add($"{name}: 他で使用中です ({text})");
-        }
+        foreach (var (name, action) in actions) RegisterHotkey(name, () => Run(action), problems);
+        // 編集画面を開くときは、地図を重ねて表示しない。
+        RegisterHotkey("Rename", () => Try(OpenEditor), problems);
         if (problems.Count > 0) Notify(string.Join("\n", problems));
     }
 
-    private void EditCell()
+    private void RegisterHotkey(string name, Action action, List<string> problems)
     {
-        _controller.Sync();
-        // ダイアログを開いた時点のマスを対象にする。
-        var id = _controller.CurrentId;
-        Color? color = _controller.Colors.TryGetValue(id, out var value) ? value : null;
-        using var dialog = new CellDialog(_controller.Layout.NumberOf(id), _controller.GetName(id), color);
-        _dialogOpen = true;
-        try
-        {
-            if (dialog.ShowDialog() != DialogResult.OK) return;
-            _controller.SetName(id, dialog.EnteredName);
-            _controller.SetColor(id, dialog.SelectedColor);
-        }
-        finally { _dialogOpen = false; }
+        var text = _settings.Hotkeys.GetValueOrDefault(name);
+        if (string.IsNullOrEmpty(text)) return;
+        if (!Hotkey.TryParse(text, out var hotkey)) problems.Add($"{name}: 書き方が不正です ({text})");
+        else if (!_hotkeys.Register(hotkey, action)) problems.Add($"{name}: 他で使用中です ({text})");
     }
 
-    private void Run(Action action)
+    // 今のマスを選んだ状態で、格子の編集画面を開く。
+    private void OpenEditor()
     {
-        // 名前の入力中は、他の操作を受け付けない。
-        if (_dialogOpen) return;
-        try
+        _controller.Sync();
+        if (_editor is null or { IsDisposed: true })
         {
-            action();
-            // 端で動けなかったときも、現在位置が分かるように表示する。
-            ShowMap();
+            _editor = new GridEditor(_controller);
+            _editor.Show();
         }
+        else
+        {
+            _editor.SelectCell(_controller.CurrentId);
+            _editor.Activate();
+            Native.SetForegroundWindow(_editor.Handle);
+        }
+    }
+
+    private void Run(Action action) => Try(() =>
+    {
+        action();
+        // 端で動けなかったときも、現在位置が分かるように表示する。
+        ShowMap();
+    });
+
+    private void Try(Action action)
+    {
+        try { action(); }
         catch (Exception e) { Notify(e.Message); }
     }
 
@@ -138,6 +138,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             _controller.Sync();
             if (_controller.CurrentId != _shownId) ShowMap();
+            if (_editor is { IsDisposed: false }) _editor.RefreshView();
         }
         catch (Exception) { /* エクスプローラー再起動中など。次の回で再試行する。 */ }
     }
@@ -160,6 +161,7 @@ internal sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         _watch.Dispose();
+        _editor?.Close();
         _hotkeys.Dispose();
         _map.Dispose();
         _icon.Visible = false;

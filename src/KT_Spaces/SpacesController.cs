@@ -98,15 +98,61 @@ public sealed class SpacesController
         _desktops.Switch(added);
     }
 
+    /// <summary>anchor がある行の右端にマスを追加する。移動はしない。anchor が無ければ null。</summary>
+    public Guid? AddCell(Guid anchor)
+    {
+        Sync();
+        if (Layout.Find(anchor) is null) return null;
+        var added = _desktops.Create();
+        Layout.AddToRow(anchor, added);
+        _save(Layout);
+        return added;
+    }
+
+    /// <summary>一番下に 1 マスの行を追加する。移動はしない。</summary>
+    public Guid AddRowAtBottom()
+    {
+        Sync();
+        var anchor = Layout.Rows.Count > 0 ? Layout.Rows[^1][0] : _desktops.CurrentId;
+        var added = _desktops.Create();
+        Layout.AddRowBelow(anchor, added);
+        _save(Layout);
+        return added;
+    }
+
+    public void GoTo(Guid id)
+    {
+        Sync();
+        if (Layout.Find(id) is not null && id != _desktops.CurrentId) _desktops.Switch(id);
+    }
+
     public void RemoveCurrent()
     {
         Sync();
-        var current = _desktops.CurrentId;
-        if (Layout.Fallback(current) is not { } fallback) return;
-        _desktops.Switch(fallback);
-        _desktops.Remove(current, fallback);
-        Layout.Detach(current);
+        Remove([_desktops.CurrentId]);
+    }
+
+    /// <summary>指定のマスを削除する。1 マスも残らなくなる場合は何もせず false。</summary>
+    public bool Remove(IReadOnlyList<Guid> ids)
+    {
+        Sync();
+        var removing = ids.Where(id => Layout.Find(id) is not null).Distinct().ToList();
+        var remaining = Layout.Rows.SelectMany(r => r).Except(removing).ToList();
+        if (removing.Count == 0 || remaining.Count == 0) return false;
+
+        // ウィンドウの移り先。隣のマスが一緒に消える場合は、上、下の行を選ぶ。
+        var first = removing[0];
+        var fallback = new[] { Layout.Fallback(first), Layout.Neighbor(first, Direction.Up), Layout.Neighbor(first, Direction.Down) }
+            .FirstOrDefault(id => id is { } value && remaining.Contains(value)) ?? remaining[0];
+
+        if (removing.Contains(_desktops.CurrentId)) _desktops.Switch(fallback);
+        foreach (var id in removing)
+        {
+            _desktops.Remove(id, fallback);
+            Layout.Detach(id);
+        }
         _save(Layout);
         PruneColors();
+        return true;
     }
 }

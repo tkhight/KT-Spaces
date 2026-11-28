@@ -4,6 +4,7 @@ using KT_Spaces;
 // --probe  : 実際の仮想デスクトップを読むだけ(画面は変化しない)
 // --live   : 実際にデスクトップを追加・切り替え・削除する(画面が一瞬切り替わる)
 // --render <png> : 地図の見本を画像に書き出す(画面は変化しない)
+// --render-editor <png> : 編集画面の見本を画像に書き出す(偽のデスクトップ。画面は変化しない)
 
 var failures = 0;
 void Check(bool ok, string name)
@@ -17,6 +18,7 @@ var thread = new Thread(() =>
     if (args.Contains("--probe")) Probe();
     else if (args.Contains("--live")) Live();
     else if (args is ["--render", var path]) Render(path);
+    else if (args is ["--render-editor", var editorPath]) RenderEditor(editorPath);
     else Unit();
 });
 thread.SetApartmentState(ApartmentState.STA);
@@ -149,6 +151,111 @@ void Unit()
     fake.Ids.Clear();
     controller.Sync();
     Check(Is(controller.Layout, [a], [added]), "一覧が空で返っても配置を消さない");
+
+    // 編集画面から使う操作
+    fake = new FakeDesktops(a, b, c);
+    controller = new SpacesController(fake, new GridLayout([[a, b], [c]]), _ => { });
+    var right = controller.AddCell(a)!.Value;
+    var bottom = controller.AddRowAtBottom();
+    Check(Is(controller.Layout, [a, b, right], [c], [bottom]) && fake.CurrentId == a, "指定の行と一番下に追加し、移動しない");
+    Check(controller.AddCell(x) is null && fake.Ids.Count == 5, "無いマスの行には追加しない");
+    controller.GoTo(c);
+    Check(fake.CurrentId == c, "指定のマスへ移動する");
+    Check(controller.Remove([a, b, right]) && Is(controller.Layout, [c], [bottom]) && fake.CurrentId == c && fake.Ids.Count == 2,
+        "今いない行を削除しても移動しない");
+    Check(fake.Fallbacks.TakeLast(3).All(id => id == c), "行のウィンドウは残る行へ移す");
+    Check(controller.Remove([c]) && fake.CurrentId == bottom, "今いるマスを削除すると移る");
+    Check(!controller.Remove([bottom]) && fake.Ids.Count == 1, "すべて無くなる削除はしない");
+
+    // 行の削除の確認
+    var confirm = new RowRemovalConfirm();
+    Check(!confirm.Press([a, b]) && confirm.Press([a, b]), "同じ行を 2 回続けて押すと削除");
+    Check(!confirm.Press([a, b]) && !confirm.Press([c]) && !confirm.Press([a, b]), "別の行を押したら確認し直す");
+    confirm.Reset();
+    Check(!confirm.Press([a, b]), "解除したら確認し直す");
+    confirm.Reset();
+    confirm.Press([a]);
+    Check(!confirm.Press([a, b]), "行の中身が変わったら確認し直す");
+
+    EditorFlow();
+}
+
+// 編集画面を画面の外に開く。
+GridEditor OpenOffscreen(SpacesController controller)
+{
+    var editor = new GridEditor(controller) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000) };
+    editor.Show();
+    Application.DoEvents();
+    return editor;
+}
+
+void EditorFlow()
+{
+    var ids = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+    var fake = new FakeDesktops(ids);
+    var controller = new SpacesController(fake, new GridLayout([[ids[0], ids[1]], [ids[2], ids[3]]]), _ => { });
+    using var editor = OpenOffscreen(controller);
+    T Find<T>(string name) where T : Control => (T)editor.Controls.Find(name, true).Single();
+    void Press(string name)
+    {
+        Find<Button>(name).PerformClick();
+        Application.DoEvents();
+    }
+    bool Armed(int row) => Find<Button>($"removeRow:{row}").Text == "もう一度で削除";
+
+    // 確認待ちの後に何か操作したら、もう一度確認する。
+    foreach (var (other, label) in new[]
+    {
+        ($"cell:{ids[0]}", "別の行のマスを選ぶ"), ("color:赤", "色を変える"), ("go", "移動する"),
+    })
+    {
+        Press("removeRow:1");
+        Press(other);
+        var released = !Armed(1) && Find<Label>("message").Text == "";
+        Press("removeRow:1");
+        Check(released && Armed(1) && fake.Ids.Count == 4, $"画面: {label}と確認し直す");
+        Press($"cell:{ids[0]}");
+    }
+    Press("removeRow:1");
+    Press("removeRow:0");
+    Press("removeRow:1");
+    Check(Armed(1) && !Armed(0) && fake.Ids.Count == 4, "画面: 別の行の削除を押すと確認し直す");
+    Press("add:0");
+    Check(fake.Ids.Count == 5 && controller.Layout.Rows[0].Count == 3 && !Armed(1), "画面: 行の右端に追加し、確認待ちを解除");
+    Press("removeRow:1");
+    Press("removeRow:1");
+    Check(fake.Ids.Count == 3 && controller.Layout.Rows.Count == 1, "画面: 続けて 2 回押すと行を削除");
+    Press("removeRow:0");
+    Check(Find<Label>("message").Text == "最後の行は削除できません" && fake.Ids.Count == 3, "画面: 最後の行は削除しない");
+    Press("addRow");
+    Check(controller.Layout.Rows.Count == 2, "画面: 行を追加");
+
+    Press($"cell:{ids[1]}");
+    Find<TextBox>("name").Text = "資料";
+    Press($"cell:{ids[0]}");
+    Check(fake.GetName(ids[1]) == "資料" && fake.GetName(ids[0]) == "", "画面: 入力した名前は元のマスに反映");
+    fake.SetName(ids[0], "外で変更");
+    editor.RefreshView();
+    Check(Find<TextBox>("name").Text == "外で変更", "画面: 外で変えた名前を読み直す");
+    Press("remove");
+    Check(fake.Ids.Count == 3 && !fake.Ids.Contains(ids[0]), "画面: 選んだマスを削除");
+}
+
+void RenderEditor(string path)
+{
+    var ids = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
+    var fake = new FakeDesktops(ids);
+    var colors = new Dictionary<Guid, Color> { [ids[0]] = Color.FromArgb(0, 90, 158), [ids[2]] = Color.FromArgb(252, 225, 0) };
+    var controller = new SpacesController(fake, new GridLayout([[ids[0], ids[1]], [ids[2], ids[3], ids[4], ids[5]]]), _ => { }, colors);
+    fake.SetName(ids[0], "仕事");
+    fake.SetName(ids[3], "とても長い名前のデスクトップ");
+    using var editor = OpenOffscreen(controller);
+    ((Button)editor.Controls.Find("removeRow:1", true).Single()).PerformClick();
+    Application.DoEvents();
+    using var bitmap = new Bitmap(editor.Width, editor.Height);
+    editor.DrawToBitmap(bitmap, new Rectangle(Point.Empty, editor.Size));
+    bitmap.Save(path);
+    Check(File.Exists(path), "編集画面の見本を書き出せる");
 }
 
 void Render(string path)
@@ -245,6 +352,7 @@ sealed class FakeDesktops(params Guid[] initial) : IDesktops
     private readonly Dictionary<Guid, string> _names = [];
     public string GetName(Guid id) => _names.GetValueOrDefault(id, "");
     public void SetName(Guid id, string name) => _names[id] = name;
-    public void Remove(Guid id, Guid fallback) => Ids.Remove(id);
+    public List<Guid> Fallbacks { get; } = [];
+    public void Remove(Guid id, Guid fallback) { Fallbacks.Add(fallback); Ids.Remove(id); }
     public void SwitchWithForegroundWindow(Guid id) { Carried++; CurrentId = id; }
 }
