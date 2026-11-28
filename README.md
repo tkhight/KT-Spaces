@@ -2,10 +2,23 @@
 
 Windows の仮想デスクトップを、縦横の格子として移動する常駐アプリ。行ごとにマス数を変えられる。
 
+## ダウンロード
+Windows 11(x64)用。.NET を同梱しているので、.NET のインストールは不要。
+
+1. [最新の Release](https://github.com/tkhight/KT-Spaces/releases/latest) から、`KT-Spaces-<バージョン>-win-x64.zip` をダウンロードする。
+2. zip を展開して、`KT_Spaces.exe` を置きたいフォルダに移す。
+3. `KT_Spaces.exe` を実行する。
+
+署名していないため、初回に「Windows によって PC が保護されました」と表示されることがある。
+内容に問題がないと判断した場合は、「詳細情報」→「実行」で起動する。
+
+更新するときは、トレイメニューから終了して `KT_Spaces.exe` を置き換える。設定は残る。
+
 ## 起動
-`publish\KT_Spaces.exe` を実行すると、タスクトレイに常駐する。
+`KT_Spaces.exe` を実行すると、タスクトレイに常駐する(ソースからビルドした場合は `publish\KT_Spaces.exe`)。
 タスクトレイのアイコンには、今のマスの番号を表示する。
 自動起動は、トレイメニューの「Windows 起動時に開始」で切り替える。
+`exe` を別の場所へ移した場合は、もう一度設定する。
 
 ## キー(既定)
 | キー | 動作 |
@@ -70,3 +83,6 @@ dotnet run --project tests\KT_Spaces.Tests
 ## Windows Update で動かなくなった場合
 非公開の COM インターフェースを使っている(Windows 11 25H2 build 26200 で確認)。
 IID とメソッドの並びは `src\KT_Spaces\VirtualDesktops.cs` にまとめてある。
+
+## ライセンス
+[MIT License](LICENSE)
