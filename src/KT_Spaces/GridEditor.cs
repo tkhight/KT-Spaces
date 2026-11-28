@@ -21,14 +21,16 @@ public sealed class GridEditor : Form
     private readonly SpacesController _controller;
     private readonly RowRemovalConfirm _confirm = new();
     private readonly ToolTip _tips = new();
-    private readonly Dictionary<Guid, Button> _cells = [];
-    private readonly List<(Button Button, Guid[] Ids)> _removeRowButtons = [];
-    private readonly List<(Button Button, Color? Color)> _swatches = [];
+    private readonly Dictionary<Guid, TileButton> _cells = [];
+    private readonly List<(TileButton Button, Guid[] Ids)> _removeRowButtons = [];
+    private readonly List<(TileButton Button, Color? Color)> _swatches = [];
+    private Theme _theme = Theme.Get();
 
     private Panel _gridArea = null!;
     private Label _heading = null!, _message = null!;
     private TextBox _name = null!;
-    private Button _otherColor = null!;
+    private TileButton _otherColor = null!;
+    private CardPanel _card = null!;
     private Font? _font;
 
     private Guid _selected;
@@ -65,6 +67,24 @@ public sealed class GridEditor : Form
         }
     }
 
+    /// <summary>配色を指定する(見本の書き出し用)。null は Windows の設定に合わせる。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool? DarkOverride { get; set; }
+
+    // 開いている間に Windows の配色が変わったら、作り直す。
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        const int settingChange = 0x001A;
+        if (m.Msg == settingChange && _gridArea is not null && Theme.Get(DarkOverride) != _theme) Rebuild();
+    }
+
+    private void Rebuild() => BeginInvoke(() => Try(() =>
+    {
+        CommitName();
+        BuildUi();
+    }));
+
     private int S(int value) => value * DeviceDpi / 96;
 
     protected override void OnLoad(EventArgs e)
@@ -83,11 +103,7 @@ public sealed class GridEditor : Form
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
-        BeginInvoke(() => Try(() =>
-        {
-            CommitName();
-            BuildUi();
-        }));
+        Rebuild();
     }
 
     protected override void OnDeactivate(EventArgs e)
@@ -135,8 +151,12 @@ public sealed class GridEditor : Form
         var colors = _controller.Colors;
         foreach (var (id, button) in _cells)
         {
-            var label = names.TryGetValue(id, out var name) ? name : _controller.Layout.NumberOf(id).ToString();
-            button.Text = (id == current ? "● " : "") + label;
+            var number = _controller.Layout.NumberOf(id).ToString();
+            var named = names.TryGetValue(id, out var name);
+            button.Text = named ? name : number;
+            button.Number = named ? number : "";
+            button.IsCurrent = id == current;
+            button.AccessibleName = $"{number} 番 {name}{(id == current ? "(現在地)" : "")}";
             Style(button, colors.TryGetValue(id, out var color) ? color : null, id == _selected);
         }
 
@@ -169,14 +189,28 @@ public sealed class GridEditor : Form
         _font?.Dispose();
         _font = new Font("Yu Gothic UI", S(14), GraphicsUnit.Pixel);
         Font = _font;
+        _theme = Theme.Get(DarkOverride);
+        BackColor = _theme.Window;
+        ForeColor = _theme.Text;
+        _theme.ApplyToWindow(Handle);
 
         var root = Flow(FlowDirection.TopDown);
-        root.Padding = new Padding(S(12));
+        root.Padding = new Padding(S(16), S(12), S(16), S(12));
         _gridArea = new Panel { AutoScroll = true, Margin = Padding.Empty };
-        _heading = new Label { AutoSize = true, Margin = new Padding(S(3), S(12), S(3), S(6)) };
+        _card = new CardPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, BackColor = _theme.Card, Padding = new Padding(S(14), S(10), S(14), S(14)),
+            Margin = new Padding(0, S(12), 0, 0),
+        };
+        _heading = new Label { AutoSize = true, ForeColor = _theme.SubText, Margin = new Padding(S(3), 0, S(3), S(8)) };
 
         var nameRow = Flow(FlowDirection.LeftToRight);
-        _name = new TextBox { Name = "name", Width = S(300), MaxLength = 40, PlaceholderText = "空欄なら番号を表示" };
+        _name = new TextBox
+        {
+            Name = "name", Width = S(346), MaxLength = 40, PlaceholderText = "空欄なら番号を表示",
+            BorderStyle = BorderStyle.FixedSingle, BackColor = _theme.Field, ForeColor = _theme.Text,
+        };
         _name.Enter += (_, _) => Disarm();
         _name.TextChanged += (_, _) => { if (_name.Focused) Disarm(); };
         _name.Leave += (_, _) => Try(() => { CommitName(); RefreshView(); });
@@ -189,38 +223,48 @@ public sealed class GridEditor : Form
         nameRow.Controls.AddRange([Caption("名前"), _name]);
 
         var colorRow = Flow(FlowDirection.LeftToRight);
+        colorRow.Margin = new Padding(0, S(8), 0, 0);
         colorRow.Controls.Add(Caption("色"));
         _swatches.Clear();
         foreach (var (label, color) in Presets)
         {
-            var swatch = NewButton($"color:{label}", color is null ? "無" : "", () => _controller.SetColor(_selected, color));
-            swatch.Size = new Size(S(30), S(30));
+            var swatch = NewButton($"color:{label}", "", () => _controller.SetColor(_selected, color), TileKind.Swatch);
+            swatch.Size = new Size(S(32), S(32));
+            swatch.Margin = new Padding(S(1));
             swatch.AccessibleName = label;
             _tips.SetToolTip(swatch, label);
             _swatches.Add((swatch, color));
             colorRow.Controls.Add(swatch);
         }
-        _otherColor = NewButton("color:other", "その他…", PickColor);
-        _otherColor.Size = new Size(S(80), S(30));
+        _otherColor = NewButton("color:other", "…", PickColor, TileKind.Swatch);
+        _otherColor.Size = new Size(S(32), S(32));
+        _otherColor.Margin = new Padding(S(1));
+        _otherColor.AccessibleName = "その他の色";
+        _tips.SetToolTip(_otherColor, "その他の色");
         colorRow.Controls.Add(_otherColor);
 
         var actions = Flow(FlowDirection.LeftToRight);
-        actions.Margin = new Padding(0, S(8), 0, 0);
+        actions.Margin = new Padding(0, S(14), 0, 0);
         var go = NewButton("go", "このマスへ移動", () =>
         {
             _controller.GoTo(_selected);
             TakeFocus();
-        });
-        var remove = NewButton("remove", "このマスを削除", RemoveSelected);
-        remove.ForeColor = Color.Firebrick;
+        }, TileKind.Primary);
+        var remove = NewButton("remove", "このマスを削除", RemoveSelected, TileKind.Danger);
+        remove.BackColor = _theme.Window;
         go.Size = remove.Size = new Size(S(140), S(32));
         actions.Controls.AddRange([go, remove]);
 
-        _message = new Label { Name = "message", AutoSize = true, Margin = new Padding(S(3), S(8), S(3), 0), MinimumSize = new Size(0, S(22)) };
+        _message = new Label
+        {
+            Name = "message", AutoSize = true, ForeColor = _theme.SubText,
+            Margin = new Padding(S(3), S(8), S(3), 0), MinimumSize = new Size(0, S(22)),
+        };
 
-        root.Controls.AddRange([_gridArea, _heading, nameRow, colorRow, actions, _message]);
+        _card.Controls.AddRange([_heading, nameRow, colorRow, actions]);
+        root.Controls.AddRange([_gridArea, _card, _message]);
         // 余白をクリックしても、確認待ちは解除する。
-        foreach (var control in new Control[] { root, _gridArea, _heading, nameRow, colorRow, actions })
+        foreach (var control in new Control[] { root, _gridArea, _card, _heading, nameRow, colorRow, actions })
             control.Click += (_, _) => Disarm();
         Controls.Add(root);
 
@@ -249,26 +293,27 @@ public sealed class GridEditor : Form
             line.Click += (_, _) => Disarm();
             foreach (var id in ids)
             {
-                var cell = NewButton($"cell:{id}", "", () => _selected = id);
-                cell.Size = new Size(S(104), S(48));
-                cell.AutoEllipsis = true;
+                var cell = NewButton($"cell:{id}", "", () => _selected = id, TileKind.Cell);
+                cell.Size = new Size(S(112), S(68));
+                cell.Margin = new Padding(0, S(1), S(2), S(1));
                 _cells[id] = cell;
                 line.Controls.Add(cell);
             }
             var add = NewButton($"add:{r}", "＋", () =>
             {
                 if (_controller.AddCell(ids[0]) is { } added) _selected = added;
-            });
-            add.Size = new Size(S(48), S(48));
+            }, TileKind.Add);
+            add.Size = new Size(S(52), S(68));
+            add.Margin = new Padding(0, S(1), 0, S(1));
             add.AccessibleName = $"{r + 1} 行目にマスを追加";
             _tips.SetToolTip(add, add.AccessibleName);
             line.Controls.Add(add);
 
             // 行の削除だけは、確認待ちを解除せずに処理する。
-            var removeRow = new Button
+            var removeRow = new TileButton
             {
                 Name = $"removeRow:{r}", Size = new Size(S(124), S(32)), Anchor = AnchorStyles.Right,
-                Margin = new Padding(S(20), 0, S(3), 0),
+                Margin = new Padding(S(20), 0, 0, 0), Theme = _theme, BackColor = _theme.Window,
             };
             removeRow.Click += (_, _) => PressRemoveRow(ids);
             _removeRowButtons.Add((removeRow, ids));
@@ -276,8 +321,9 @@ public sealed class GridEditor : Form
             table.Controls.Add(line, 0, r);
             table.Controls.Add(removeRow, 1, r);
         }
-        var addRow = NewButton("addRow", "＋ 行を追加", () => _selected = _controller.AddRowAtBottom());
-        addRow.Size = new Size(S(140), S(32));
+        var addRow = NewButton("addRow", "＋ 行を追加", () => _selected = _controller.AddRowAtBottom(), TileKind.Add);
+        addRow.Size = new Size(S(160), S(44));
+        addRow.Margin = new Padding(0, S(4), 0, 0);
         table.Controls.Add(addRow, 0, rows.Count);
 
         _gridArea.Controls.Add(table);
@@ -288,6 +334,8 @@ public sealed class GridEditor : Form
         var width = Math.Min(wanted.Width + (wanted.Height > max.Height ? SystemInformation.VerticalScrollBarWidth : 0), max.Width);
         var height = Math.Min(wanted.Height + (wanted.Width > max.Width ? SystemInformation.HorizontalScrollBarHeight : 0), max.Height);
         _gridArea.Size = new Size(width, height);
+        // 下の設定欄は、格子と同じ幅まで広げる。
+        _card.MinimumSize = new Size(width, 0);
     }
 
     private void PressRemoveRow(Guid[] ids) => Try(() =>
@@ -314,7 +362,10 @@ public sealed class GridEditor : Form
         {
             var armed = _confirm.Armed.SequenceEqual(ids);
             button.Text = armed ? "もう一度で削除" : "行を削除";
-            button.ForeColor = armed ? Color.Firebrick : SystemColors.ControlText;
+            // 確認待ちは、赤い面にする。
+            button.Kind = armed ? TileKind.Danger : TileKind.Normal;
+            button.BackColor = armed ? _theme.DangerFill : _theme.Window;
+            button.Invalidate();
         }
         if (_confirm.Armed.Count > 0)
             _message.Text = $"この行の {_confirm.Armed.Count} マスを削除します。もう一度押すと削除します";
@@ -380,9 +431,9 @@ public sealed class GridEditor : Form
         Native.SetForegroundWindow(Handle);
     }
 
-    private Button NewButton(string name, string text, Action action)
+    private TileButton NewButton(string name, string text, Action action, TileKind kind)
     {
-        var button = new Button { Name = name, Text = text, UseMnemonic = false };
+        var button = new TileButton { Name = name, Text = text, Kind = kind, Theme = _theme };
         button.Click += (_, _) => Act(action);
         return button;
     }
@@ -397,13 +448,11 @@ public sealed class GridEditor : Form
         Text = text, Width = S(44), Height = S(30), TextAlign = ContentAlignment.MiddleLeft,
     };
 
-    private void Style(Button button, Color? color, bool selected)
+    private static void Style(TileButton button, Color? color, bool selected)
     {
-        button.FlatStyle = FlatStyle.Flat;
-        button.BackColor = color ?? SystemColors.ControlLight;
-        button.ForeColor = color is { } c && MapRenderer.TextBrush(c) == Brushes.White ? Color.White : Color.Black;
-        button.FlatAppearance.BorderColor = selected ? SystemColors.ControlText : SystemColors.ControlDark;
-        button.FlatAppearance.BorderSize = selected ? S(3) : 1;
+        button.TileColor = color;
+        button.Selected = selected;
+        button.Invalidate();
     }
 
     protected override void Dispose(bool disposing)

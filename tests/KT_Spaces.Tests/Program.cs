@@ -181,9 +181,12 @@ void Unit()
 }
 
 // 編集画面を画面の外に開く。
-GridEditor OpenOffscreen(SpacesController controller)
+GridEditor OpenOffscreen(SpacesController controller, bool? dark = null)
 {
-    var editor = new GridEditor(controller) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000) };
+    var editor = new GridEditor(controller)
+    {
+        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), DarkOverride = dark,
+    };
     editor.Show();
     Application.DoEvents();
     return editor;
@@ -249,13 +252,18 @@ void RenderEditor(string path)
     var controller = new SpacesController(fake, new GridLayout([[ids[0], ids[1]], [ids[2], ids[3], ids[4], ids[5]]]), _ => { }, colors);
     fake.SetName(ids[0], "仕事");
     fake.SetName(ids[3], "とても長い名前のデスクトップ");
-    using var editor = OpenOffscreen(controller);
-    ((Button)editor.Controls.Find("removeRow:1", true).Single()).PerformClick();
-    Application.DoEvents();
-    using var bitmap = new Bitmap(editor.Width, editor.Height);
-    editor.DrawToBitmap(bitmap, new Rectangle(Point.Empty, editor.Size));
-    bitmap.Save(path);
-    Check(File.Exists(path), "編集画面の見本を書き出せる");
+    // ライトとダークの 2 枚を書き出す。
+    var darkPath = Path.ChangeExtension(path, null) + "_dark.png";
+    foreach (var (dark, file) in new[] { (false, path), (true, darkPath) })
+    {
+        using var editor = OpenOffscreen(controller, dark);
+        ((Button)editor.Controls.Find("removeRow:1", true).Single()).PerformClick();
+        Application.DoEvents();
+        using var bitmap = new Bitmap(editor.Width, editor.Height);
+        editor.DrawToBitmap(bitmap, new Rectangle(Point.Empty, editor.Size));
+        bitmap.Save(file);
+        Check(File.Exists(file), $"編集画面の見本を書き出せる({(dark ? "ダーク" : "ライト")})");
+    }
 }
 
 void Render(string path)
