@@ -69,6 +69,8 @@ void Unit()
     s.AddToRow(a, x);
     Check(Labels(s, noNames) == "1,2,3/4,5,6,7" && s.NumberOf(x) == 3 && s.NumberOf(c) == 4, "追加すると番号を振り直す");
     Check(Labels(s, new Dictionary<Guid, string> { [b] = "メール" }) == "1,メール,3/4,5,6,7", "名前があれば番号の代わりに表示する");
+    var numbered = s.ToMap(a, new Dictionary<Guid, string> { [b] = "メール" })[0];
+    Check(numbered[1].Number == "2" && numbered[0].Number == "", "名前を付けたマスだけ、左上の番号を持つ");
 
     var nameFake = new FakeDesktops(a, b, c);
     var colorSaves = 0;
@@ -280,7 +282,7 @@ void Render(string path)
     using var bitmap = new Bitmap(metrics.Size.Width, metrics.Size.Height);
     using (var g = Graphics.FromImage(bitmap))
     {
-        g.Clear(Color.FromArgb(32, 32, 32));
+        g.Clear(MapRenderer.Background);
         MapRenderer.Paint(g, map, metrics);
     }
     bitmap.Save(path);

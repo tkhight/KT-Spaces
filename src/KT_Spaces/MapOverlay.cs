@@ -47,12 +47,19 @@ internal sealed class MapOverlay : IDisposable
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(32, 32, 32);
+            BackColor = MapRenderer.Background;
             Opacity = 0.9;
             DoubleBuffered = true;
         }
 
         protected override bool ShowWithoutActivation => true;
+
+        // 地図の角を丸くする。
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Theme.Get(dark: true).ApplyToWindow(Handle);
+        }
 
         protected override CreateParams CreateParams
         {

@@ -41,10 +41,16 @@ public sealed class GridLayout
     public IReadOnlyList<IReadOnlyList<MapCell>> ToMap(Guid current, IReadOnlyDictionary<Guid, string> names,
         IReadOnlyDictionary<Guid, Color>? colors = null) =>
         _rows.Select(row => (IReadOnlyList<MapCell>)row
-            .Select(id => new MapCell(
-                names.TryGetValue(id, out var name) ? name : NumberOf(id).ToString(),
-                id == current,
-                colors is not null && colors.TryGetValue(id, out var color) ? color : null))
+            .Select(id =>
+            {
+                var number = NumberOf(id).ToString();
+                var named = names.TryGetValue(id, out var name);
+                return new MapCell(
+                    named ? name! : number,
+                    id == current,
+                    colors is not null && colors.TryGetValue(id, out var color) ? color : null,
+                    named ? number : "");
+            })
             .ToList()).ToList();
 
     /// <summary>実際のデスクトップ一覧に合わせる。変化があれば true。</summary>
