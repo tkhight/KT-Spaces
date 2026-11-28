@@ -32,6 +32,7 @@ Windows の仮想デスクトップを、縦横の格子として移動する常
 - 削除したマスにあったウィンドウは、残るマスへ移る。
 - 下に短い線があるマスが現在地。外側の枠が選択中のマス。
 - 配色は、Windows のアプリのライト・ダーク設定に合わせる。
+- 一番下の欄で、地図の表示時間とフェードアウト時間を変えられる。「試す」で地図を表示する。
 
 ### 注意: SylphyHorn との併用
 SylphyHorn が起動していると、`Ctrl+Alt+Win+←/→` が KT_Spaces に届かない。
@@ -39,7 +40,8 @@ SylphyHorn を終了するか、どちらかのキー割り当てを変える。
 
 ## 設定
 `%APPDATA%\KT_Spaces\`
-- `settings.json`: キー割り当て(`""` で無効)と、地図の表示時間 `MapMilliseconds`(0 で非表示)。
+- `settings.json`: キー割り当て(`""` で無効)と、地図の表示時間 `MapMilliseconds`(0 で非表示)、
+  フェードアウト時間 `MapFadeMilliseconds`(0 ですぐに消す)。
   変更後はトレイメニューの「設定を再読み込み」。キー名は .NET の `Keys` の名前(例: `OemPeriod`)。
 - `layout.json`: 格子の配置(自動保存)。
 - `colors.json`: マスの色(自動保存)。名前は Windows 側に保存される。

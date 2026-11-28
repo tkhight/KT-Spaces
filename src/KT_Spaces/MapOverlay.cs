@@ -5,10 +5,14 @@ internal sealed class MapOverlay : IDisposable
 {
     private readonly List<MapForm> _forms = [];
     private readonly System.Windows.Forms.Timer _timer = new();
+    private int _fade;
+    // 消え始めた時刻。表示中は null。
+    private long? _fadeStart;
 
-    public MapOverlay() => _timer.Tick += (_, _) => Hide();
+    public MapOverlay() => _timer.Tick += (_, _) => Tick();
 
-    public void Show(IReadOnlyList<IReadOnlyList<MapCell>> cells, int milliseconds)
+    /// <summary>milliseconds の間表示し、その後 fade ミリ秒かけて消す。</summary>
+    public void Show(IReadOnlyList<IReadOnlyList<MapCell>> cells, int milliseconds, int fade)
     {
         Hide();
         if (milliseconds <= 0 || cells.Count == 0) return;
@@ -18,13 +22,28 @@ internal sealed class MapOverlay : IDisposable
             _forms.Add(form);
             form.ShowOn(screen);
         }
+        _fade = fade;
         _timer.Interval = milliseconds;
         _timer.Start();
+    }
+
+    private void Tick()
+    {
+        if (_fadeStart is null)
+        {
+            _fadeStart = Environment.TickCount64;
+            _timer.Interval = 15;
+        }
+        var opacity = MapRenderer.FadeOpacity(Environment.TickCount64 - _fadeStart.Value, _fade);
+        // 消え始めた直後は、まだ表示中の濃さのまま。
+        if (opacity <= 0) Hide();
+        else foreach (var form in _forms) form.Opacity = opacity;
     }
 
     private void Hide()
     {
         _timer.Stop();
+        _fadeStart = null;
         foreach (var form in _forms) form.Dispose();
         _forms.Clear();
     }
@@ -48,7 +67,7 @@ internal sealed class MapOverlay : IDisposable
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             BackColor = MapRenderer.Background;
-            Opacity = 0.9;
+            Opacity = MapRenderer.Opacity;
             DoubleBuffered = true;
         }
 

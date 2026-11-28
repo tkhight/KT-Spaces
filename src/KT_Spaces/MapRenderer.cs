@@ -84,6 +84,13 @@ public static class MapRenderer
             }
     }
 
+    /// <summary>地図の不透明度(表示中)。</summary>
+    public const double Opacity = 0.9;
+
+    /// <summary>消え始めてから elapsed ミリ秒後の不透明度。fade ミリ秒で 0 になる。</summary>
+    public static double FadeOpacity(long elapsed, int fade) =>
+        fade <= 0 ? 0 : Opacity * Math.Clamp(1 - (double)elapsed / fade, 0, 1);
+
     /// <summary>背景の色を混ぜて、薄くする。</summary>
     private static Color Dim(Color color)
     {

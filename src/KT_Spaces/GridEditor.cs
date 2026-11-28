@@ -71,6 +71,16 @@ public sealed class GridEditor : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool? DarkOverride { get; set; }
 
+    /// <summary>地図の表示時間とフェードアウト時間(ミリ秒)。指定が無ければ、設定欄を出さない。</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<(int Show, int Fade)>? MapTiming { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<int, int>? SaveMapTiming { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action? PreviewMap { get; set; }
+
     // 開いている間に Windows の配色が変わったら、作り直す。
     protected override void WndProc(ref Message m)
     {
@@ -263,6 +273,7 @@ public sealed class GridEditor : Form
 
         _card.Controls.AddRange([_heading, nameRow, colorRow, actions]);
         root.Controls.AddRange([_gridArea, _card, _message]);
+        if (MapTiming is not null) root.Controls.Add(BuildMapRow(MapTiming()));
         // 余白をクリックしても、確認待ちは解除する。
         foreach (var control in new Control[] { root, _gridArea, _card, _heading, nameRow, colorRow, actions })
             control.Click += (_, _) => Disarm();
@@ -272,6 +283,42 @@ public sealed class GridEditor : Form
         _nameId = Guid.Empty;
         ResumeLayout(true);
         RefreshView();
+    }
+
+    // 地図の表示時間の設定。変えるとすぐに保存する。
+    private FlowLayoutPanel BuildMapRow((int Show, int Fade) timing)
+    {
+        var row = Flow(FlowDirection.LeftToRight);
+        row.Margin = new Padding(0, S(6), 0, 0);
+        row.Click += (_, _) => Disarm();
+
+        NumericUpDown Seconds(string name, int milliseconds, int max) => new()
+        {
+            Name = name, DecimalPlaces = 1, Increment = 0.1m, Maximum = max, Width = S(64),
+            Value = Math.Clamp(milliseconds / 1000m, 0, max),
+            BorderStyle = BorderStyle.FixedSingle, BackColor = _theme.Field, ForeColor = _theme.Text,
+        };
+        Label Text(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(S(3), S(6), S(3), 0) };
+
+        var show = Seconds("mapShow", timing.Show, 10);
+        var fade = Seconds("mapFade", timing.Fade, 5);
+        void Save() => Try(() =>
+        {
+            Disarm();
+            SaveMapTiming?.Invoke((int)(show.Value * 1000), (int)(fade.Value * 1000));
+        });
+        show.ValueChanged += (_, _) => Save();
+        fade.ValueChanged += (_, _) => Save();
+        show.Enter += (_, _) => Disarm();
+        fade.Enter += (_, _) => Disarm();
+
+        var preview = NewButton("mapPreview", "試す", () => PreviewMap?.Invoke(), TileKind.Normal);
+        preview.Size = new Size(S(64), S(30));
+        preview.BackColor = _theme.Window;
+        preview.Margin = new Padding(S(10), 0, 0, 0);
+
+        row.Controls.AddRange([Text("地図の表示"), show, Text("秒"), Text("フェードアウト"), fade, Text("秒"), preview]);
+        return row;
     }
 
     private void BuildGrid()

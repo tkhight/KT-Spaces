@@ -130,8 +130,19 @@ void Unit()
         File.WriteAllText(storage.SettingsPath, "{ \"Hotkeys\": { \"Remove\": \"\" } }");
         var loaded = storage.LoadSettings();
         Check(loaded.Hotkeys["Remove"] == "" && loaded.Hotkeys["MoveUp"] == "Ctrl+Alt+Win+Up", "無効指定は残し、不足分は既定値");
+        Check(loaded.MapMilliseconds == 900 && loaded.MapFadeMilliseconds == 300, "地図の時間が無ければ既定値");
+        loaded.MapMilliseconds = 1500;
+        loaded.MapFadeMilliseconds = 0;
+        storage.SaveSettings(loaded);
+        var saved2 = storage.LoadSettings();
+        Check(saved2.MapMilliseconds == 1500 && saved2.MapFadeMilliseconds == 0 && saved2.Hotkeys["Remove"] == "",
+            "地図の時間を保存し、他の項目は残す");
     }
     finally { Directory.Delete(folder, recursive: true); }
+
+    Check(MapRenderer.FadeOpacity(0, 300) == MapRenderer.Opacity && MapRenderer.FadeOpacity(150, 300) == MapRenderer.Opacity / 2 &&
+        MapRenderer.FadeOpacity(300, 300) == 0 && MapRenderer.FadeOpacity(500, 300) == 0 && MapRenderer.FadeOpacity(0, 0) == 0,
+        "地図は指定の時間で薄くなって消える");
 
     Check(Settings.DefaultHotkeys.Values.All(t => Hotkey.TryParse(t, out _)), "既定のキーはすべて解釈できる");
     Check(Hotkey.TryParse("ctrl+Win+left", out var k) && k == new Hotkey(Hotkey.Control | Hotkey.Win, Keys.Left), "大文字小文字を区別しない");
@@ -183,11 +194,11 @@ void Unit()
 }
 
 // 編集画面を画面の外に開く。
-GridEditor OpenOffscreen(SpacesController controller, bool? dark = null)
+GridEditor OpenOffscreen(SpacesController controller, bool? dark = null, Func<(int, int)>? timing = null)
 {
     var editor = new GridEditor(controller)
     {
-        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), DarkOverride = dark,
+        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), DarkOverride = dark, MapTiming = timing,
     };
     editor.Show();
     Application.DoEvents();
@@ -244,6 +255,24 @@ void EditorFlow()
     Check(Find<TextBox>("name").Text == "外で変更", "画面: 外で変えた名前を読み直す");
     Press("remove");
     Check(fake.Ids.Count == 3 && !fake.Ids.Contains(ids[0]), "画面: 選んだマスを削除");
+    Check(editor.Controls.Find("mapShow", true).Length == 0, "画面: 地図の設定先が無ければ欄を出さない");
+
+    var timing = (Show: 900, Fade: 300);
+    var previews = 0;
+    using var withMap = new GridEditor(controller)
+    {
+        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000),
+        MapTiming = () => timing, SaveMapTiming = (s, f) => timing = (s, f), PreviewMap = () => previews++,
+    };
+    withMap.Show();
+    Application.DoEvents();
+    var show = (NumericUpDown)withMap.Controls.Find("mapShow", true).Single();
+    var fade = (NumericUpDown)withMap.Controls.Find("mapFade", true).Single();
+    Check(show.Value == 0.9m && fade.Value == 0.3m && timing == (900, 300), "画面: 地図の時間を秒で表示し、開くだけでは保存しない");
+    show.Value = 1.5m;
+    fade.Value = 0.8m;
+    ((Button)withMap.Controls.Find("mapPreview", true).Single()).PerformClick();
+    Check(timing == (1500, 800) && previews == 1, "画面: 地図の時間を保存して試せる");
 }
 
 void RenderEditor(string path)
@@ -258,7 +287,7 @@ void RenderEditor(string path)
     var darkPath = Path.ChangeExtension(path, null) + "_dark.png";
     foreach (var (dark, file) in new[] { (false, path), (true, darkPath) })
     {
-        using var editor = OpenOffscreen(controller, dark);
+        using var editor = OpenOffscreen(controller, dark, () => (900, 300));
         ((Button)editor.Controls.Find("removeRow:1", true).Single()).PerformClick();
         Application.DoEvents();
         using var bitmap = new Bitmap(editor.Width, editor.Height);

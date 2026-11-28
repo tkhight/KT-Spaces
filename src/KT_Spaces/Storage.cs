@@ -26,6 +26,9 @@ public sealed class Settings
 
     /// <summary>地図を表示する時間(ミリ秒)。0 で表示しない。</summary>
     public int MapMilliseconds { get; set; } = 900;
+
+    /// <summary>表示した後、薄くなって消えるまでの時間(ミリ秒)。0 ですぐに消す。</summary>
+    public int MapFadeMilliseconds { get; set; } = 300;
 }
 
 public sealed class Storage(string folder)
@@ -63,6 +66,8 @@ public sealed class Storage(string folder)
         foreach (var (name, key) in Settings.DefaultHotkeys) settings.Hotkeys.TryAdd(name, key);
         return settings;
     }
+
+    public void SaveSettings(Settings settings) => Save(SettingsPath, settings);
 
     public GridLayout LoadLayout() => new(Load<List<List<Guid>>>(LayoutPath));
 
