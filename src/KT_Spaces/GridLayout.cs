@@ -38,9 +38,13 @@ public sealed class GridLayout
     }
 
     /// <summary>地図の内容。名前があれば名前、無ければ番号を表示する。</summary>
-    public IReadOnlyList<IReadOnlyList<MapCell>> ToMap(Guid current, IReadOnlyDictionary<Guid, string> names) =>
+    public IReadOnlyList<IReadOnlyList<MapCell>> ToMap(Guid current, IReadOnlyDictionary<Guid, string> names,
+        IReadOnlyDictionary<Guid, Color>? colors = null) =>
         _rows.Select(row => (IReadOnlyList<MapCell>)row
-            .Select(id => new MapCell(names.TryGetValue(id, out var name) ? name : NumberOf(id).ToString(), id == current))
+            .Select(id => new MapCell(
+                names.TryGetValue(id, out var name) ? name : NumberOf(id).ToString(),
+                id == current,
+                colors is not null && colors.TryGetValue(id, out var color) ? color : null))
             .ToList()).ToList();
 
     /// <summary>実際のデスクトップ一覧に合わせる。変化があれば true。</summary>

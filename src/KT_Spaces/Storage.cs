@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -44,6 +45,7 @@ public sealed class Storage(string folder)
     public string LayoutPath => Path.Combine(folder, "layout.json");
 
     public string NamesPath => Path.Combine(folder, "names.json");
+    public string ColorsPath => Path.Combine(folder, "colors.json");
 
     /// <summary>読み込みに失敗した内容の説明。</summary>
     public List<string> Warnings { get; } = [];
@@ -66,9 +68,27 @@ public sealed class Storage(string folder)
 
     public void SaveLayout(GridLayout layout) => Save(LayoutPath, layout.Rows);
 
-    public Dictionary<Guid, string> LoadNames() => Load<Dictionary<Guid, string>>(NamesPath) ?? [];
+    /// <summary>旧版の names.json。移し終えたら FinishNameImport を呼ぶ。</summary>
+    public Dictionary<Guid, string> LoadOldNames() => Load<Dictionary<Guid, string>>(NamesPath) ?? [];
 
-    public void SaveNames(IReadOnlyDictionary<Guid, string> names) => Save(NamesPath, names);
+    public void FinishNameImport()
+    {
+        if (File.Exists(NamesPath)) File.Move(NamesPath, NamesPath + ".imported", overwrite: true);
+    }
+
+    // 色は "#RRGGBB" で保存する。読めない値は無視する。
+    public Dictionary<Guid, Color> LoadColors()
+    {
+        var colors = new Dictionary<Guid, Color>();
+        foreach (var (id, text) in Load<Dictionary<Guid, string>>(ColorsPath) ?? [])
+            if (text is { Length: 7 } && text[0] == '#' &&
+                int.TryParse(text.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
+                colors[id] = Color.FromArgb(255, Color.FromArgb(rgb));
+        return colors;
+    }
+
+    public void SaveColors(IReadOnlyDictionary<Guid, Color> colors) =>
+        Save(ColorsPath, colors.ToDictionary(p => p.Key, p => $"#{p.Value.R:X2}{p.Value.G:X2}{p.Value.B:X2}"));
 
     private T? Load<T>(string path) where T : class
     {

@@ -24,6 +24,7 @@ internal interface IVirtualDesktop
 {
     [PreserveSig] int IsViewVisible(IntPtr view, out int visible);
     Guid GetId();
+    IntPtr GetName(); // HSTRING
 }
 
 [ComImport, Guid("53F5CA0B-158F-4124-900C-057158060B27"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -41,6 +42,8 @@ internal interface IVirtualDesktopManagerInternal
     void MoveDesktop(IVirtualDesktop desktop, int index);
     void RemoveDesktop(IVirtualDesktop desktop, IVirtualDesktop fallback);
     IVirtualDesktop FindDesktop(ref Guid id);
+    void GetDesktopSwitchIncludeExcludeViews(IVirtualDesktop desktop, out IntPtr include, out IntPtr exclude);
+    void SetDesktopName(IVirtualDesktop desktop, IntPtr name); // HSTRING
 }
 
 [ComImport, Guid("1841C6D7-4F9D-42C0-AF41-8747538F10E5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -130,6 +133,15 @@ public sealed class VirtualDesktops : IDesktops
     public Guid Create() => Retry(() => _internal.CreateDesktop().GetId());
 
     public void Remove(Guid id, Guid fallback) => Retry(() => _internal.RemoveDesktop(Find(id), Find(fallback)));
+
+    // 名前はタスクビューに表示されるものと同じ。未設定なら空文字。
+    public string GetName(Guid id) => Retry(() => HString.TakeString(Find(id).GetName()));
+
+    public void SetName(Guid id, string name) => Retry(() =>
+    {
+        using var text = new HString(name);
+        _internal.SetDesktopName(Find(id), text.Handle);
+    });
 
     public void SwitchWithForegroundWindow(Guid id)
     {

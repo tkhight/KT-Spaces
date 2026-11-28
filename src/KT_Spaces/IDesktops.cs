@@ -7,6 +7,9 @@ public interface IDesktops
     Guid CurrentId { get; }
     void Switch(Guid id);
     Guid Create();
+    /// <summary>タスクビューのデスクトップ名。未設定なら空文字。</summary>
+    string GetName(Guid id);
+    void SetName(Guid id, string name);
     /// <summary>id を削除する。そこにあったウィンドウは fallback へ移る。</summary>
     void Remove(Guid id, Guid fallback);
     /// <summary>今のウィンドウを連れて移動する。ウィンドウが無ければ切り替えだけ行う。</summary>

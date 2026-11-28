@@ -22,7 +22,9 @@ internal sealed class TrayApp : ApplicationContext
     public TrayApp(IDesktops desktops)
     {
         _controller = new SpacesController(desktops, _storage.LoadLayout(), _storage.SaveLayout,
-            _storage.LoadNames(), _storage.SaveNames);
+            _storage.LoadColors(), _storage.SaveColors);
+        _controller.ImportNames(_storage.LoadOldNames());
+        _storage.FinishNameImport();
         _shownId = _controller.CurrentId;
 
         _icon.Icon = SystemIcons.Application;
@@ -44,7 +46,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add("今の行にマスを追加", null, (_, _) => Run(_controller.AddToRow));
         menu.Items.Add("下に行を追加", null, (_, _) => Run(_controller.AddRowBelow));
         menu.Items.Add("今のマスを削除", null, (_, _) => Run(_controller.RemoveCurrent));
-        menu.Items.Add("今のマスの名前を変更", null, (_, _) => Run(Rename));
+        menu.Items.Add("今のマスの名前と色を変更", null, (_, _) => Run(EditCell));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("設定ファイルを開く", null, (_, _) =>
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_storage.SettingsPath}\"")));
@@ -81,7 +83,7 @@ internal sealed class TrayApp : ApplicationContext
             ["AddToRow"] = _controller.AddToRow,
             ["AddRow"] = _controller.AddRowBelow,
             ["Remove"] = _controller.RemoveCurrent,
-            ["Rename"] = Rename,
+            ["Rename"] = EditCell,
         };
         foreach (var (name, action) in actions)
         {
@@ -93,16 +95,19 @@ internal sealed class TrayApp : ApplicationContext
         if (problems.Count > 0) Notify(string.Join("\n", problems));
     }
 
-    private void Rename()
+    private void EditCell()
     {
         _controller.Sync();
         // ダイアログを開いた時点のマスを対象にする。
         var id = _controller.CurrentId;
-        using var dialog = new RenameDialog(_controller.Layout.NumberOf(id), _controller.Names.GetValueOrDefault(id, ""));
+        Color? color = _controller.Colors.TryGetValue(id, out var value) ? value : null;
+        using var dialog = new CellDialog(_controller.Layout.NumberOf(id), _controller.GetName(id), color);
         _dialogOpen = true;
         try
         {
-            if (dialog.ShowDialog() == DialogResult.OK) _controller.SetName(id, dialog.EnteredName);
+            if (dialog.ShowDialog() != DialogResult.OK) return;
+            _controller.SetName(id, dialog.EnteredName);
+            _controller.SetColor(id, dialog.SelectedColor);
         }
         finally { _dialogOpen = false; }
     }
@@ -124,7 +129,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _controller.Sync();
         _shownId = _controller.CurrentId;
-        _map.Show(_controller.Layout.ToMap(_shownId, _controller.Names), _settings.MapMilliseconds);
+        _map.Show(_controller.Layout.ToMap(_shownId, _controller.GetNames(), _controller.Colors), _settings.MapMilliseconds);
     }
 
     private void Watch()

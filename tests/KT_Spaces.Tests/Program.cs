@@ -69,25 +69,38 @@ void Unit()
     Check(Labels(s, new Dictionary<Guid, string> { [b] = "メール" }) == "1,メール,3/4,5,6,7", "名前があれば番号の代わりに表示する");
 
     var nameFake = new FakeDesktops(a, b, c);
-    var nameSaves = 0;
-    var named = new SpacesController(nameFake, new GridLayout(), _ => { }, null, _ => nameSaves++);
+    var colorSaves = 0;
+    var named = new SpacesController(nameFake, new GridLayout(), _ => { }, null, _ => colorSaves++);
     named.SetName(b, "  作業  ");
-    named.SetName(c, "資料");
-    Check(named.Names[b] == "作業" && nameSaves == 2, "名前は前後の空白を除いて保存する");
-    named.SetName(c, " ");
     named.SetName(x, "存在しない");
-    Check(!named.Names.ContainsKey(c) && !named.Names.ContainsKey(x), "空欄で番号に戻し、無いマスは無視する");
+    Check(nameFake.GetName(b) == "作業" && named.GetNames().Count == 1, "名前は前後の空白を除いてデスクトップに設定する");
+    nameFake.SetName(c, "タスクビューで変更");
+    Check(named.GetNames()[c] == "タスクビューで変更", "タスクビューで付けた名前を読み直す");
+    named.SetName(c, " ");
+    Check(nameFake.GetName(c) == "" && !named.GetNames().ContainsKey(c), "空欄で番号に戻す");
+    named.ImportNames(new Dictionary<Guid, string> { [b] = "古い名前", [c] = "資料", [x] = "存在しない" });
+    Check(nameFake.GetName(b) == "作業" && nameFake.GetName(c) == "資料", "旧版の名前は未設定のマスだけに移す");
+
+    named.SetColor(b, Color.Red);
+    named.SetColor(c, Color.Yellow);
+    named.SetColor(x, Color.Red);
+    Check(named.Colors.Count == 2 && colorSaves == 2, "色を設定して保存する");
+    var map = named.Layout.ToMap(a, named.GetNames(), named.Colors);
+    Check(map[0][0].Color is null && map[0][1].Color == Color.Red && map[0][2].Color == Color.Yellow, "地図にマスの色を反映する");
+    Check(MapRenderer.TextBrush(Color.Yellow) == Brushes.Black && MapRenderer.TextBrush(Color.Blue) == Brushes.White,
+        "明るい色には黒文字、暗い色には白文字");
+    named.SetColor(c, null);
+    Check(!named.Colors.ContainsKey(c), "色を既定に戻す");
     nameFake.Switch(b);
     named.RemoveCurrent();
-    Check(!named.Names.ContainsKey(b), "削除したマスの名前は消す");
-    named.SetName(c, "資料");
+    Check(!named.Colors.ContainsKey(b), "削除したマスの色は消す");
+    named.SetColor(c, Color.Red);
     nameFake.Ids.Clear();
     named.Sync();
-    Check(named.Names.ContainsKey(c), "一覧が空で返っても名前を消さない");
+    Check(named.Colors.ContainsKey(c), "一覧が空で返っても色を消さない");
     nameFake.Ids.Add(a);
     named.Sync();
-    Check(named.Names.Count == 0, "外で削除されたマスの名前も消す");
-
+    Check(named.Colors.Count == 0, "外で削除されたマスの色も消す");
     // 保存と読み込み
     var folder = Path.Combine(Path.GetTempPath(), "KT_Spaces_test_" + Guid.NewGuid().ToString("N"));
     try
@@ -95,8 +108,16 @@ void Unit()
         var storage = new Storage(folder);
         storage.SaveLayout(Sample());
         Check(Is(storage.LoadLayout(), [a, b], [c, d, e, f]), "配置を保存して読み込める");
-        storage.SaveNames(new Dictionary<Guid, string> { [a] = "作業" });
-        Check(storage.LoadNames()[a] == "作業", "名前を保存して読み込める");
+        storage.SaveColors(new Dictionary<Guid, Color> { [a] = Color.FromArgb(1, 2, 3) });
+        Check(storage.LoadColors()[a] == Color.FromArgb(1, 2, 3) && File.ReadAllText(storage.ColorsPath).Contains("#010203"),
+            "色を保存して読み込める");
+        File.WriteAllText(storage.ColorsPath, $"{{ \"{a}\": \"red\", \"{b}\": null }}");
+        Check(storage.LoadColors().Count == 0, "読めない色の指定は無視する");
+        File.WriteAllText(storage.NamesPath, $"{{ \"{a}\": \"作業\" }}");
+        var old = storage.LoadOldNames();
+        storage.FinishNameImport();
+        Check(old[a] == "作業" && storage.LoadOldNames().Count == 0 && File.Exists(storage.NamesPath + ".imported"),
+            "旧版の名前ファイルは一度だけ読む");
         File.WriteAllText(storage.LayoutPath, "{ こわれた");
         Check(storage.LoadLayout().Rows.Count == 0 && File.Exists(storage.LayoutPath + ".bak") && storage.Warnings.Count == 1,
             "壊れた配置は退避して空にする");
@@ -135,7 +156,11 @@ void Render(string path)
     var ids = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
     var layout = new GridLayout([[ids[0], ids[1]], [ids[2], ids[3], ids[4], ids[5]]]);
     var names = new Dictionary<Guid, string> { [ids[1]] = "メール", [ids[3]] = "Maya 作業", [ids[4]] = "とても長い名前のデスクトップは省略される" };
-    var map = layout.ToMap(ids[3], names);
+    var colors = new Dictionary<Guid, Color>
+    {
+        [ids[0]] = Color.FromArgb(196, 43, 28), [ids[2]] = Color.FromArgb(252, 225, 0), [ids[3]] = Color.FromArgb(16, 124, 16),
+    };
+    var map = layout.ToMap(ids[3], names, colors);
     var metrics = MapRenderer.Measure(map, 1.5f, new Size(1500, 800));
     using var bitmap = new Bitmap(metrics.Size.Width, metrics.Size.Height);
     using (var g = Graphics.FromImage(bitmap))
@@ -174,6 +199,16 @@ void Live()
         Pump(500);
         added = desktops.Create();
         Check(desktops.GetIds().Count == before.Count + 1, "デスクトップを追加できる");
+        // 名前の読み書きは、追加したテスト用のデスクトップだけで確かめる。
+        Check(desktops.GetName(added) == "", "追加直後は名前が無い");
+        desktops.SetName(added, "KT テスト 名前");
+        Pump(500);
+        Check(desktops.GetName(added) == "KT テスト 名前", "名前を設定して読める");
+        using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+            $@"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops\Desktops\{added:B}"))
+            Check(key?.GetValue("Name") as string == "KT テスト 名前", "Windows 側(タスクビュー)の名前になっている");
+        desktops.SetName(added, "");
+        Check(desktops.GetName(added) == "", "名前を消せる");
         Check(desktops.MoveWindow(window.Handle, added), "ウィンドウを移せる");
         Pump(500);
         Check(desktops.GetWindowDesktopId(window.Handle) == added, "移した先にウィンドウがある");
@@ -207,6 +242,9 @@ sealed class FakeDesktops(params Guid[] initial) : IDesktops
     public IReadOnlyList<Guid> GetIds() => Ids.ToList();
     public void Switch(Guid id) => CurrentId = id;
     public Guid Create() { var id = Guid.NewGuid(); Ids.Add(id); return id; }
+    private readonly Dictionary<Guid, string> _names = [];
+    public string GetName(Guid id) => _names.GetValueOrDefault(id, "");
+    public void SetName(Guid id, string name) => _names[id] = name;
     public void Remove(Guid id, Guid fallback) => Ids.Remove(id);
     public void SwitchWithForegroundWindow(Guid id) { Carried++; CurrentId = id; }
 }

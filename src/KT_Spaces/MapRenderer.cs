@@ -3,7 +3,7 @@ using System.Drawing.Text;
 
 namespace KT_Spaces;
 
-public readonly record struct MapCell(string Label, bool IsCurrent);
+public readonly record struct MapCell(string Label, bool IsCurrent, Color? Color = null);
 
 /// <summary>地図の大きさの計算と描画。</summary>
 public static class MapRenderer
@@ -42,19 +42,28 @@ public static class MapRenderer
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        using var current = new SolidBrush(Color.FromArgb(0, 120, 215));
-        using var other = new SolidBrush(Color.FromArgb(96, 96, 96));
         using var font = CreateFont(m.FontSize);
         using var format = CreateFormat();
+        // 色を付けたマスでも現在地が分かるように、現在地は白い枠で囲む。
+        var border = Math.Max(2f, m.Gap / 2f);
+        using var outline = new Pen(Color.White, border);
         for (var r = 0; r < rows.Count; r++)
             for (var c = 0; c < rows[r].Count; c++)
             {
+                var cell = rows[r][c];
                 var box = new Rectangle(m.Gap + c * (m.CellWidth + m.Gap), m.Gap + r * (m.CellHeight + m.Gap), m.CellWidth, m.CellHeight);
-                g.FillRectangle(rows[r][c].IsCurrent ? current : other, box);
-                g.DrawString(rows[r][c].Label, font, Brushes.White, box, format);
+                var fill = cell.Color ?? (cell.IsCurrent ? Color.FromArgb(0, 120, 215) : Color.FromArgb(96, 96, 96));
+                using var brush = new SolidBrush(fill);
+                g.FillRectangle(brush, box);
+                if (cell.IsCurrent)
+                    g.DrawRectangle(outline, box.X - border / 2, box.Y - border / 2, box.Width + border, box.Height + border);
+                g.DrawString(cell.Label, font, TextBrush(fill), box, format);
             }
     }
 
+    /// <summary>背景の明るさに合わせて、黒か白の文字を選ぶ。</summary>
+    public static Brush TextBrush(Color background) =>
+        background.R * 299 + background.G * 587 + background.B * 114 > 150_000 ? Brushes.Black : Brushes.White;
     private static Font CreateFont(float pixels) => new("Yu Gothic UI", pixels, GraphicsUnit.Pixel);
 
     private static StringFormat CreateFormat() => new()
