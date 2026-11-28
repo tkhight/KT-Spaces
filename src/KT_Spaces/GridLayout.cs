@@ -1,0 +1,93 @@
+namespace KT_Spaces;
+
+public enum Direction { Left, Right, Up, Down }
+
+/// <summary>行ごとにマス数が違ってよい格子。各マスは仮想デスクトップの ID。</summary>
+public sealed class GridLayout
+{
+    private readonly List<List<Guid>> _rows;
+
+    public GridLayout(IEnumerable<IEnumerable<Guid>>? rows = null)
+    {
+        var seen = new HashSet<Guid>();
+        _rows = (rows ?? []).Select(r => (r ?? []).Where(seen.Add).ToList()).Where(r => r.Count > 0).ToList();
+    }
+
+    public IReadOnlyList<IReadOnlyList<Guid>> Rows => _rows;
+
+    public (int Row, int Column)? Find(Guid id)
+    {
+        for (var r = 0; r < _rows.Count; r++)
+        {
+            var c = _rows[r].IndexOf(id);
+            if (c >= 0) return (r, c);
+        }
+        return null;
+    }
+
+    /// <summary>実際のデスクトップ一覧に合わせる。変化があれば true。</summary>
+    public bool Sync(IReadOnlyList<Guid> actual)
+    {
+        var changed = false;
+        var existing = actual.ToHashSet();
+        foreach (var row in _rows)
+            changed |= row.RemoveAll(id => !existing.Contains(id)) > 0;
+        _rows.RemoveAll(r => r.Count == 0);
+
+        // タスクビューなどで追加されたものは、最後の行の右端に置く。
+        var known = _rows.SelectMany(r => r).ToHashSet();
+        foreach (var id in actual.Where(id => !known.Contains(id)))
+        {
+            if (_rows.Count == 0) _rows.Add([]);
+            _rows[^1].Add(id);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>移動先。端なら null。上下で同じ列が無ければ、その行の右端。</summary>
+    public Guid? Neighbor(Guid from, Direction direction)
+    {
+        if (Find(from) is not var (row, column)) return null;
+        switch (direction)
+        {
+            case Direction.Left: column--; break;
+            case Direction.Right: column++; break;
+            case Direction.Up: row--; break;
+            case Direction.Down: row++; break;
+        }
+        if (row < 0 || row >= _rows.Count || column < 0) return null;
+        if (column >= _rows[row].Count)
+        {
+            if (direction == Direction.Right) return null;
+            column = _rows[row].Count - 1;
+        }
+        return _rows[row][column];
+    }
+
+    public void AddToRow(Guid current, Guid added)
+    {
+        var row = Find(current)?.Row ?? _rows.Count - 1;
+        Detach(added);
+        if (row < 0 || row >= _rows.Count) _rows.Add([added]);
+        else _rows[row].Add(added);
+    }
+
+    public void AddRowBelow(Guid current, Guid added)
+    {
+        Detach(added);
+        var row = Find(current)?.Row ?? _rows.Count - 1;
+        _rows.Insert(row + 1, [added]);
+    }
+
+    /// <summary>削除するときの移り先。左、右、上、下の順。最後の 1 マスなら null。</summary>
+    public Guid? Fallback(Guid removing) =>
+        Neighbor(removing, Direction.Left) ?? Neighbor(removing, Direction.Right) ??
+        Neighbor(removing, Direction.Up) ?? Neighbor(removing, Direction.Down);
+
+    public void Detach(Guid id)
+    {
+        foreach (var row in _rows) row.Remove(id);
+        _rows.RemoveAll(r => r.Count == 0);
+    }
+}

@@ -1,0 +1,49 @@
+# KT_Spaces
+
+Windows の仮想デスクトップを、縦横の格子として移動する常駐アプリ。行ごとにマス数を変えられる。
+
+## 起動
+`publish\KT_Spaces.exe` を実行すると、タスクトレイに常駐する。
+自動起動は、トレイメニューの「Windows 起動時に開始」で切り替える。
+
+## キー(既定)
+| キー | 動作 |
+|---|---|
+| Ctrl+Alt+Win+矢印 | 上下左右へ移動 |
+| Ctrl+Alt+Win+Shift+矢印 | 今のウィンドウを連れて移動 |
+| Ctrl+Alt+Win+N | 今の行の右端にマスを追加 |
+| Ctrl+Alt+Win+M | 今の行の下に新しい行を追加 |
+| Ctrl+Alt+Win+W | 今のマスを削除(ウィンドウは隣へ移る) |
+
+- 上下に移動して真上・真下が無いときは、その行の右端へ移る。
+- タスクビューで追加したデスクトップは、最後の行の右端に入る。
+
+### 注意: SylphyHorn との併用
+SylphyHorn が起動していると、`Ctrl+Alt+Win+←/→` が KT_Spaces に届かない。
+SylphyHorn を終了するか、どちらかのキー割り当てを変える。
+
+## 設定
+`%APPDATA%\KT_Spaces\`
+- `settings.json`: キー割り当て(`""` で無効)と、地図の表示時間 `MapMilliseconds`(0 で非表示)。
+  変更後はトレイメニューの「設定を再読み込み」。キー名は .NET の `Keys` の名前(例: `OemPeriod`)。
+- `layout.json`: 格子の配置(自動保存)。
+
+## 開発
+必要なもの: .NET 8 SDK(外部パッケージは使わない)
+
+```powershell
+dotnet publish src\KT_Spaces -c Release -o publish
+```
+
+```powershell
+dotnet run --project tests\KT_Spaces.Tests
+```
+
+テストの引数(`dotnet run --project tests\KT_Spaces.Tests -- --probe` の形で指定):
+- なし: 単体テスト
+- `--probe`: 仮想デスクトップを読むだけ
+- `--live`: デスクトップを追加・切り替え・削除する(画面が切り替わる)
+
+## Windows Update で動かなくなった場合
+非公開の COM インターフェースを使っている(Windows 11 25H2 build 26200 で確認)。
+IID とメソッドの並びは `src\KT_Spaces\VirtualDesktops.cs` にまとめてある。
