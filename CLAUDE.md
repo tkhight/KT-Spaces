@@ -20,6 +20,7 @@ Windows の仮想デスクトップを格子状に移動する常駐アプリ(C#
 | `MapOverlay.cs` / `MapRenderer.cs` | 単体 + `-- --render <png>` の画像を確認 + 実際の地図(2 枚のモニター) |
 | `GridEditor.cs` / `EditorStyle.cs` / `RowRemovalConfirm.cs` | 単体 + `-- --render-editor <png>` の画像を確認 + アプリで追加・移動・削除を確認 |
 | `IconRenderer.cs` | 単体 + `-- --render-icon <png>` の画像を確認 + `-- --make-icon src\KT_Spaces\app.ico` で作り直す + 通知領域の表示を確認 |
+| `FlashingTabs.cs` / `TaskbarTabs.cs` | 単体 + テスト用のウィンドウを点滅させて、タスクバーの表示と、**ウィンドウの所属デスクトップが変わらないこと**を実機で確認(`DeleteTab` は所属を外すので、画像だけでは不十分) |
 | README などの文書のみ | 不要 |
 
 ## テスト時の注意

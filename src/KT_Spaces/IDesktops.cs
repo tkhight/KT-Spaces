@@ -14,4 +14,8 @@ public interface IDesktops
     void Remove(Guid id, Guid fallback);
     /// <summary>今のウィンドウを連れて移動する。ウィンドウが無ければ切り替えだけ行う。</summary>
     void SwitchWithForegroundWindow(Guid id);
+    /// <summary>ウィンドウがあるデスクトップ。分からなければ null。</summary>
+    Guid? GetWindowDesktopId(IntPtr window);
+    /// <summary>ウィンドウを指定のデスクトップへ移す。移せない種類のウィンドウなら false。</summary>
+    bool MoveWindow(IntPtr window, Guid id);
 }

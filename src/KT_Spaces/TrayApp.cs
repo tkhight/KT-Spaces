@@ -18,6 +18,8 @@ internal sealed class TrayApp : ApplicationContext
     private Settings _settings = new();
     private Guid _shownId;
     private GridEditor? _editor;
+    private readonly FlashingTabs _alerts;
+    private readonly ShellHookWindow _shellHook = new();
     // 通知領域のアイコンに描いている番号と、そのハンドル。
     private int _iconNumber = -1;
     private IntPtr _iconHandle;
@@ -29,6 +31,11 @@ internal sealed class TrayApp : ApplicationContext
         _controller.ImportNames(_storage.LoadOldNames());
         _storage.FinishNameImport();
         _shownId = _controller.CurrentId;
+
+        _alerts = new FlashingTabs(new TaskbarTabs(desktops.MoveWindow, desktops.GetWindowDesktopId),
+            desktops.GetWindowDesktopId, () => desktops.CurrentId);
+        _shellHook.Flashed += window => Quietly(() => _alerts.OnFlash(window));
+        _shellHook.Activated += window => Quietly(() => _alerts.OnActivated(window));
 
         UpdateIcon();
         _icon.Text = AppName;
@@ -67,6 +74,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _settings = _storage.LoadSettings();
         _controller.Loop = _settings.Loop;
+        Quietly(() => _alerts.Enabled = _settings.HideOtherDesktopAlerts);
         _hotkeys.Clear();
         var problems = new List<string>(_storage.Warnings);
         _storage.Warnings.Clear();
@@ -112,6 +120,8 @@ internal sealed class TrayApp : ApplicationContext
                 PreviewMap = () => Try(ShowMap),
                 LoopSetting = () => _settings.Loop,
                 SaveLoop = loop => UpdateSettings(s => s.Loop = loop),
+                HideAlertsSetting = () => _settings.HideOtherDesktopAlerts,
+                SaveHideAlerts = hide => UpdateSettings(s => s.HideOtherDesktopAlerts = hide),
             };
             _editor.Show();
         }
@@ -138,6 +148,7 @@ internal sealed class TrayApp : ApplicationContext
         _storage.SaveSettings(settings);
         _settings = settings;
         _controller.Loop = settings.Loop;
+        _alerts.Enabled = settings.HideOtherDesktopAlerts;
     }
 
     private void Run(Action action) => Try(() =>
@@ -169,6 +180,7 @@ internal sealed class TrayApp : ApplicationContext
             if (_controller.CurrentId != _shownId) ShowMap();
             // 移動しなくても、マスの追加や削除で番号は変わる。
             UpdateIcon();
+            _alerts.Update();
             if (_editor is { IsDisposed: false }) _editor.RefreshView();
         }
         catch (Exception) { /* エクスプローラー再起動中など。次の回で再試行する。 */ }
@@ -185,6 +197,13 @@ internal sealed class TrayApp : ApplicationContext
         if (_iconHandle != IntPtr.Zero) Native.DestroyIcon(_iconHandle);
         _iconHandle = handle;
         _iconNumber = number;
+    }
+
+    // 通知の処理に失敗しても、アプリは続ける。
+    private static void Quietly(Action action)
+    {
+        try { action(); }
+        catch (Exception) { /* エクスプローラー再起動中など。 */ }
     }
 
     private void Notify(string message) => _icon.ShowBalloonTip(5000, AppName, message, ToolTipIcon.Warning);
@@ -205,6 +224,7 @@ internal sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         _watch.Dispose();
+        _shellHook.Dispose();
         _editor?.Close();
         _hotkeys.Dispose();
         _map.Dispose();

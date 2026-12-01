@@ -161,10 +161,12 @@ void Unit()
         loaded.MapFadeMilliseconds = 0;
         loaded.MapPosition = "Top";
         Check(!loaded.Loop, "ループは既定でしない");
+        Check(!loaded.HideOtherDesktopAlerts, "通知を隠すのは既定でしない");
+        loaded.HideOtherDesktopAlerts = true;
         loaded.Loop = true;
         storage.SaveSettings(loaded);
         var saved2 = storage.LoadSettings();
-        Check(saved2.Loop && saved2.GetMapDisplay() == new MapDisplay(1500, 0, MapPosition.Top) && saved2.Hotkeys["Remove"] == "",
+        Check(saved2.HideOtherDesktopAlerts && saved2.Loop && saved2.GetMapDisplay() == new MapDisplay(1500, 0, MapPosition.Top) && saved2.Hotkeys["Remove"] == "",
             "地図の時間を保存し、他の項目は残す");
     }
     finally { Directory.Delete(folder, recursive: true); }
@@ -252,14 +254,57 @@ void Unit()
     Check(!confirm.Press([a, b]), "行の中身が変わったら確認し直す");
 
     EditorFlow();
+    AlertFlow();
+}
+
+// 通知中のウィンドウのデスクトップを離れていたら、通知を解く。
+void AlertFlow()
+{
+    Guid one = Guid.NewGuid(), two = Guid.NewGuid();
+    IntPtr here = 1, there = 2, everywhere = 3;
+    var current = one;
+    var desktops = new Dictionary<IntPtr, Guid> { [here] = one, [there] = two, [everywhere] = Guid.Empty };
+    var bar = new FakeTaskbar();
+    var alerts = new FlashingTabs(bar, w => desktops.TryGetValue(w, out var d) ? d : null, () => current) { Enabled = true };
+    string Log() { var log = string.Join(",", bar.Log); bar.Log.Clear(); return log; }
+
+    alerts.OnFlash(there);
+    Check(Log() == $"{there}>{two}", "通知: 別のデスクトップのウィンドウは、所属先を指定して通知を解く");
+    alerts.Update();
+    Check(Log() == "", "通知: 解いた後は何度も操作しない");
+    alerts.OnFlash(here);
+    alerts.OnFlash(everywhere);
+    Check(Log() == "", "通知: 今のデスクトップと、所属の分からないウィンドウは触らない");
+    current = two;
+    alerts.Update();
+    Check(Log() == $"{here}>{one}", "通知: 通知中のまま離れると解く");
+
+    current = one;
+    alerts.OnFlash(here);
+    alerts.OnActivated(here);
+    current = two;
+    alerts.Update();
+    Check(Log() == "", "通知: 手前にしたウィンドウは触らない");
+
+    current = one;
+    alerts.Enabled = false;
+    alerts.OnFlash(there);
+    Check(Log() == "", "通知: 無効の間は何もしない");
+    alerts.Enabled = true;
+    Check(Log() == $"{there}>{two}", "通知: 有効にすると通知中のものを解く");
+    alerts.Enabled = false;
+    alerts.OnFlash(there);
+    bar.Closed.Add(there);
+    alerts.Enabled = true;
+    Check(Log() == "", "通知: 閉じたウィンドウは触らない");
 }
 
 // 編集画面を画面の外に開く。
-GridEditor OpenOffscreen(SpacesController controller, bool? dark = null, Func<MapDisplay>? mapSettings = null, Func<bool>? loop = null)
+GridEditor OpenOffscreen(SpacesController controller, bool? dark = null, Func<MapDisplay>? mapSettings = null, Func<bool>? loop = null, Func<bool>? hideAlerts = null)
 {
     var editor = new GridEditor(controller)
     {
-        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), DarkOverride = dark, MapSettings = mapSettings, LoopSetting = loop,
+        StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), DarkOverride = dark, MapSettings = mapSettings, LoopSetting = loop, HideAlertsSetting = hideAlerts,
     };
     editor.Show();
     Application.DoEvents();
@@ -320,12 +365,14 @@ void EditorFlow()
 
     var map = new MapDisplay(900, 300, MapPosition.Center);
     var loop = false;
+    var hideAlerts = false;
     var previews = 0;
     using var withMap = new GridEditor(controller)
     {
         StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000),
         MapSettings = () => map, SaveMapSettings = value => map = value, PreviewMap = () => previews++,
         LoopSetting = () => loop, SaveLoop = value => loop = value,
+        HideAlertsSetting = () => hideAlerts, SaveHideAlerts = value => hideAlerts = value,
     };
     withMap.Show();
     Application.DoEvents();
@@ -333,6 +380,9 @@ void EditorFlow()
     var initial = !loopBox.Checked && !loop;
     loopBox.Checked = true;
     Check(initial && loop, "画面: ループの切り替えを保存する");
+    var alertBox = (CheckBox)withMap.Controls.Find("hideAlerts", true).Single();
+    alertBox.Checked = true;
+    Check(hideAlerts, "画面: 通知を隠す切り替えを保存する");
     var show = (NumericUpDown)withMap.Controls.Find("mapShow", true).Single();
     var fade = (NumericUpDown)withMap.Controls.Find("mapFade", true).Single();
     Check(show.Value == 0.9m && fade.Value == 0.3m && map == new MapDisplay(900, 300, MapPosition.Center),
@@ -358,7 +408,7 @@ void RenderEditor(string path)
     var darkPath = Path.ChangeExtension(path, null) + "_dark.png";
     foreach (var (dark, file) in new[] { (false, path), (true, darkPath) })
     {
-        using var editor = OpenOffscreen(controller, dark, () => new MapDisplay(900, 300, MapPosition.Center), () => false);
+        using var editor = OpenOffscreen(controller, dark, () => new MapDisplay(900, 300, MapPosition.Center), () => false, () => false);
         ((Button)editor.Controls.Find("removeRow:1", true).Single()).PerformClick();
         Application.DoEvents();
         using var bitmap = new Bitmap(editor.Width, editor.Height);
@@ -482,6 +532,14 @@ void Live()
     }
 }
 
+sealed class FakeTaskbar : ITaskbarTabs
+{
+    public List<string> Log { get; } = [];
+    public HashSet<IntPtr> Closed { get; } = [];
+    public bool Exists(IntPtr window) => !Closed.Contains(window);
+    public void Dismiss(IntPtr window, Guid desktop) => Log.Add($"{window}>{desktop}");
+}
+
 sealed class FakeDesktops(params Guid[] initial) : IDesktops
 {
     public List<Guid> Ids { get; } = [.. initial];
@@ -496,4 +554,6 @@ sealed class FakeDesktops(params Guid[] initial) : IDesktops
     public List<Guid> Fallbacks { get; } = [];
     public void Remove(Guid id, Guid fallback) { Fallbacks.Add(fallback); Ids.Remove(id); }
     public void SwitchWithForegroundWindow(Guid id) { Carried++; CurrentId = id; }
+    public Guid? GetWindowDesktopId(IntPtr window) => null;
+    public bool MoveWindow(IntPtr window, Guid id) => false;
 }

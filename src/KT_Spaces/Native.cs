@@ -6,6 +6,22 @@ internal static class Native
 {
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlashInfo
+    {
+        public uint Size;
+        public IntPtr Window;
+        public uint Flags; // 0 は点滅の停止
+        public uint Count;
+        public uint Timeout;
+    }
+
+    [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FlashInfo info);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool RegisterShellHookWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool DeregisterShellHookWindow(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
+
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
