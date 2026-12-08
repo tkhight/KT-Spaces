@@ -7,6 +7,8 @@ public interface IDesktops
     Guid CurrentId { get; }
     void Switch(Guid id);
     Guid Create();
+    /// <summary>Windows 側の並び(タスクビューの順)の index 番目(0 始まり)へ移す。</summary>
+    void Reorder(Guid id, int index);
     /// <summary>タスクビューのデスクトップ名。未設定なら空文字。</summary>
     string GetName(Guid id);
     void SetName(Guid id, string name);

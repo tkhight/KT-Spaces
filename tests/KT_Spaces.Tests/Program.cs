@@ -61,7 +61,11 @@ void Unit()
     s = new GridLayout();
     Check(s.Sync([a, b, c]) && Is(s, [a, b, c]), "初回は 1 行に並べる");
     s = Sample();
-    Check(!s.Sync([f, e, d, c, b, a]) && Is(s, [a, b], [c, d, e, f]), "Windows 側の順序が違っても配置は変えない");
+    Check(!s.Sync([a, b, c, d, e, f]) && Is(s, [a, b], [c, d, e, f]), "並びが同じなら変化なし");
+    Check(s.Sync([f, a, b, c, d, e]) && Is(s, [f, a], [b, c, d, e]), "タスクビューの並び替えに合わせて、行のマス数を保って詰め直す");
+    s = Sample();
+    Check(s.Sync([x, a, b, c, d, e, f]) && Is(s, [x, a], [b, c, d, e, f]), "途中に増えた分は順番どおりに置き、最後の行が伸びる");
+    s = Sample();
     Check(s.Sync([c, d, e, f, x]) && Is(s, [c, d, e, f, x]), "削除されたマスと空の行を除き、追加分は末尾へ");
 
     // 端でのループ
@@ -242,6 +246,28 @@ void Unit()
     Check(fake.Fallbacks.TakeLast(3).All(id => id == c), "行のウィンドウは残る行へ移す");
     Check(controller.Remove([c]) && fake.CurrentId == bottom, "今いるマスを削除すると移る");
     Check(!controller.Remove([bottom]) && fake.Ids.Count == 1, "すべて無くなる削除はしない");
+
+    // Windows 側の並びとの一致
+    bool SameOrder(SpacesController sc, FakeDesktops desktops) =>
+        sc.Layout.Rows.SelectMany(r => r).SequenceEqual(desktops.Ids);
+    var orderFake = new FakeDesktops(a, b, c);
+    var ordered = new SpacesController(orderFake, new GridLayout([[a, b], [c]]), _ => { });
+    var inFirstRow = ordered.AddCell(a)!.Value;
+    ordered.Sync();
+    Check(Is(ordered.Layout, [a, b, inFirstRow], [c]) && SameOrder(ordered, orderFake), "行に追加すると Windows 側も同じ位置になる");
+    ordered.AddRowBelow();
+    var below = orderFake.CurrentId;
+    ordered.Sync();
+    Check(Is(ordered.Layout, [a, b, inFirstRow], [below], [c]) && SameOrder(ordered, orderFake), "途中に行を追加しても並びが一致する");
+    var last = ordered.AddRowAtBottom();
+    ordered.Remove([b]);
+    ordered.Sync();
+    Check(Is(ordered.Layout, [a, inFirstRow], [below], [c], [last]) && SameOrder(ordered, orderFake), "削除しても並びが一致する");
+    orderFake.SetName(c, "資料");
+    orderFake.Reorder(c, 0);
+    ordered.Sync();
+    Check(Is(ordered.Layout, [c, a], [inFirstRow], [below], [last]) && ordered.Layout.NumberOf(c) == 1 &&
+        ordered.GetNames()[c] == "資料", "並び替えると番号が変わり、名前はデスクトップに付いて動く");
 
     // 行の削除の確認
     var confirm = new RowRemovalConfirm();
@@ -507,6 +533,13 @@ void Live()
             Check(key?.GetValue("Name") as string == "KT テスト 名前", "Windows 側(タスクビュー)の名前になっている");
         desktops.SetName(added, "");
         Check(desktops.GetName(added) == "", "名前を消せる");
+        // 並び替えは、追加したテスト用のデスクトップだけを動かして確かめる。
+        desktops.Reorder(added, 0);
+        Pump(500);
+        Check(desktops.GetIds().SequenceEqual([added, .. before]), "デスクトップの並びを変えられる(先頭へ)");
+        desktops.Reorder(added, before.Count);
+        Pump(500);
+        Check(desktops.GetIds().SequenceEqual([.. before, added]), "元の末尾へ戻せる");
         Check(desktops.MoveWindow(window.Handle, added), "ウィンドウを移せる");
         Pump(500);
         Check(desktops.GetWindowDesktopId(window.Handle) == added, "移した先にウィンドウがある");
@@ -548,6 +581,7 @@ sealed class FakeDesktops(params Guid[] initial) : IDesktops
     public IReadOnlyList<Guid> GetIds() => Ids.ToList();
     public void Switch(Guid id) => CurrentId = id;
     public Guid Create() { var id = Guid.NewGuid(); Ids.Add(id); return id; }
+    public void Reorder(Guid id, int index) { Ids.Remove(id); Ids.Insert(index, id); }
     private readonly Dictionary<Guid, string> _names = [];
     public string GetName(Guid id) => _names.GetValueOrDefault(id, "");
     public void SetName(Guid id, string name) => _names[id] = name;

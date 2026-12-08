@@ -97,8 +97,16 @@ public sealed class SpacesController
         var current = _desktops.CurrentId;
         var added = _desktops.Create();
         place(current, added);
-        _save(Layout);
+        Arrange(added);
         _desktops.Switch(added);
+    }
+
+    // 追加したデスクトップは Windows 側では末尾にできるので、格子と同じ位置へ移す。
+    private void Arrange(Guid added)
+    {
+        var index = Layout.NumberOf(added) - 1;
+        _save(Layout);
+        if (index >= 0 && index < _desktops.GetIds().Count - 1) _desktops.Reorder(added, index);
     }
 
     /// <summary>anchor がある行の右端にマスを追加する。移動はしない。anchor が無ければ null。</summary>
@@ -108,7 +116,7 @@ public sealed class SpacesController
         if (Layout.Find(anchor) is null) return null;
         var added = _desktops.Create();
         Layout.AddToRow(anchor, added);
-        _save(Layout);
+        Arrange(added);
         return added;
     }
 
@@ -119,7 +127,7 @@ public sealed class SpacesController
         var anchor = Layout.Rows.Count > 0 ? Layout.Rows[^1][0] : _desktops.CurrentId;
         var added = _desktops.Create();
         Layout.AddRowBelow(anchor, added);
-        _save(Layout);
+        Arrange(added);
         return added;
     }
 

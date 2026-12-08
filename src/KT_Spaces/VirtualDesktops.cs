@@ -132,6 +132,8 @@ public sealed class VirtualDesktops : IDesktops
 
     public Guid Create() => Retry(() => _internal.CreateDesktop().GetId());
 
+    public void Reorder(Guid id, int index) => Retry(() => _internal.MoveDesktop(Find(id), index));
+
     public void Remove(Guid id, Guid fallback) => Retry(() => _internal.RemoveDesktop(Find(id), Find(fallback)));
 
     // 名前はタスクビューに表示されるものと同じ。未設定なら空文字。

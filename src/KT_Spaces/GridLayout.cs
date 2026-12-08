@@ -53,23 +53,35 @@ public sealed class GridLayout
             })
             .ToList()).ToList();
 
-    /// <summary>実際のデスクトップ一覧に合わせる。変化があれば true。</summary>
+    /// <summary>
+    /// 実際のデスクトップ一覧に合わせる。変化があれば true。
+    /// 行ごとのマス数は保ち、左上から Windows(タスクビュー)の順に並べる。
+    /// </summary>
     public bool Sync(IReadOnlyList<Guid> actual)
     {
+        var before = _rows.SelectMany(r => r).ToList();
         var changed = false;
         var existing = actual.ToHashSet();
         foreach (var row in _rows)
             changed |= row.RemoveAll(id => !existing.Contains(id)) > 0;
         _rows.RemoveAll(r => r.Count == 0);
 
-        // タスクビューなどで追加されたものは、最後の行の右端に置く。
-        var known = _rows.SelectMany(r => r).ToHashSet();
-        foreach (var id in actual.Where(id => !known.Contains(id)))
+        // タスクビューなどで追加された分は、最後の行を伸ばす。
+        var added = actual.Count(id => !before.Contains(id));
+        if (added > 0)
         {
             if (_rows.Count == 0) _rows.Add([]);
-            _rows[^1].Add(id);
+            _rows[^1].AddRange(Enumerable.Repeat(Guid.Empty, added));
             changed = true;
         }
+
+        var next = 0;
+        foreach (var row in _rows)
+            for (var column = 0; column < row.Count; column++, next++)
+            {
+                changed |= row[column] != actual[next];
+                row[column] = actual[next];
+            }
         return changed;
     }
 
