@@ -103,7 +103,7 @@ dotnet run --project tests\KT_Spaces.Tests
 - `--render <png>` / `--render-editor <png>`: 地図 / 編集画面の見本を画像に書き出す
 
 ## Windows Update で動かなくなった場合
-非公開の COM インターフェースを使っている(Windows 11 25H2 build 26200 で確認)。
+非公開の COM インターフェースを使っている(Windows 11 26H2 build 26300 で確認)。
 IID とメソッドの並びは `src\KT_Spaces\VirtualDesktops.cs` にまとめてある。
 
 ## ライセンス
